@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Document Export — MeetingMinutes</title>
+  <link rel="icon" type="image/svg+xml" href="/images/logo.svg" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell-mount">
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Document Export</h1>
+          <p class="page-subtitle">Export reviewed transcripts and approved meeting minutes as formatted PDF or DOCX files generated in Java.</p>
+        </div>
+      </div>
+
+      <div id="meeting-selector-mount"></div>
+      <div id="export-error" class="alert alert-danger hidden" role="alert"></div>
+
+      <div id="export-workspace" class="grid-2 hidden">
+        <section class="export-card">
+          <div>
+            <h2 class="card-title">Transcript Export</h2>
+            <p class="muted" style="margin:0;">Includes meeting title, date, participants, timestamps, speaker labels, and page numbers.</p>
+          </div>
+
+          <div id="tx-export-status"></div>
+
+          <div class="field">
+            <label for="export-tx-content">Include Content</label>
+            <select id="export-tx-content">
+              <option value="original">Original Transcript Only</option>
+              <option value="translation">Translated Transcript Only</option>
+              <option value="both">Original &amp; Translation Side by Side</option>
+            </select>
+          </div>
+
+          <div class="field hidden" id="export-lang-field">
+            <label for="export-tx-language">Translation Language</label>
+            <select id="export-tx-language"></select>
+          </div>
+
+          <div class="btn-row">
+            <button type="button" id="export-tx-pdf-btn" class="btn btn-primary">Download Transcript PDF</button>
+            <button type="button" id="export-tx-docx-btn" class="btn btn-secondary">Download Transcript DOCX</button>
+          </div>
+        </section>
+
+        <section class="export-card">
+          <div>
+            <h2 class="card-title">Meeting Minutes Export</h2>
+            <p class="muted" style="margin:0;">Contains meeting info, summary, discussion points, decisions, action items, notes, and approval record.</p>
+          </div>
+
+          <div id="min-export-status"></div>
+
+          <div class="btn-row">
+            <button type="button" id="export-min-pdf-btn" class="btn btn-primary">Download Minutes PDF</button>
+            <button type="button" id="export-min-docx-btn" class="btn btn-secondary">Download Minutes DOCX</button>
+          </div>
+          <a id="goto-approve-link" href="/minutes.html" class="btn btn-secondary btn-sm hidden" style="align-self:flex-start;">Review &amp; Approve Minutes</a>
+        </section>
+      </div>
+
+      <div id="export-empty-mount"></div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/export.js"></script>
+</body>
+</html>

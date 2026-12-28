@@ -1,0 +1,21 @@
+# Maven build output
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# Secrets & environment
+.env
+.env.*
+!.env.example
+application-local.properties
+
+# Private runtime data (NEVER commit audio recordings or logs)
+data/
+uploads/
+*.log
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

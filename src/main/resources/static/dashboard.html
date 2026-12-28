@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — MeetingMinutes</title>
+  <link rel="icon" type="image/svg+xml" href="/images/logo.svg" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell-mount">
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Dashboard</h1>
+          <p class="page-subtitle">Overview of your meetings, transcripts, and approved minutes.</p>
+        </div>
+        <a href="/meeting.html" class="btn btn-primary">+ New Meeting</a>
+      </div>
+
+      <section class="stats-grid" aria-label="Meeting statistics">
+        <div class="stat-card">
+          <div class="stat-label">Total Meetings</div>
+          <div class="stat-value" id="stat-total">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Transcribed</div>
+          <div class="stat-value" id="stat-transcribed">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Minutes Drafted</div>
+          <div class="stat-value" id="stat-minutes">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Minutes Approved</div>
+          <div class="stat-value" id="stat-approved">—</div>
+        </div>
+      </section>
+
+      <div id="dashboard-error" class="alert alert-danger hidden" role="alert"></div>
+
+      <section class="card" id="meetings-card">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">Meetings</h2>
+            <p class="muted" style="margin:0;">All records are loaded directly from your MySQL database.</p>
+          </div>
+          <form id="search-form" style="display:flex;gap:8px;max-width:320px;width:100%;">
+            <input id="search-input" type="search" placeholder="Search meeting title…" aria-label="Search meetings" />
+            <button type="submit" class="btn btn-secondary btn-sm">Search</button>
+          </form>
+        </div>
+
+        <div id="meetings-container"></div>
+        <div id="pagination-bar" class="btn-row mt-16 hidden" style="justify-content:flex-end;"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>

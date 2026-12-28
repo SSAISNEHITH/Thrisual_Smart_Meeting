@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meeting Minutes — MeetingMinutes</title>
+  <link rel="icon" type="image/svg+xml" href="/images/logo.svg" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell-mount">
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Meeting Minutes</h1>
+          <p class="page-subtitle">Generate evidence-grounded minutes from the reviewed transcript, edit every section, and approve before export.</p>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="generate-minutes-btn" class="btn btn-primary">Generate Minutes (AI)</button>
+          <button type="button" id="save-minutes-btn" class="btn btn-secondary">Save Changes</button>
+          <button type="button" id="approve-minutes-btn" class="btn btn-success">Review &amp; Approve</button>
+          <a id="next-export-link" href="/export.html" class="btn btn-secondary">Next: Export</a>
+        </div>
+      </div>
+
+      <div id="meeting-selector-mount"></div>
+      <div id="provider-banner"></div>
+      <div id="minutes-status-banner"></div>
+
+      <div id="minutes-workspace" class="hidden">
+        <!-- A. Meeting Information -->
+        <section class="card">
+          <div class="card-header-row">
+            <h2 class="card-title">A. Meeting Information</h2>
+            <span id="minutes-approval-badge"></span>
+          </div>
+          <div class="grid-3" id="minutes-info-grid"></div>
+        </section>
+
+        <!-- B. Summary -->
+        <section class="card">
+          <h2 class="card-title">B. Meeting Summary</h2>
+          <p class="card-desc">Concise summary supported by the actual discussion.</p>
+          <textarea id="min-summary" rows="4" maxlength="10000" placeholder="Write or generate a concise summary…"></textarea>
+        </section>
+
+        <!-- C. Key Discussion Points -->
+        <section class="card">
+          <div class="card-header-row">
+            <h2 class="card-title">C. Key Discussion Points</h2>
+            <button type="button" id="add-point-btn" class="btn btn-secondary btn-sm">+ Add Point</button>
+          </div>
+          <div id="points-list"></div>
+        </section>
+
+        <!-- D. Decisions Made -->
+        <section class="card">
+          <div class="card-header-row">
+            <div>
+              <h2 class="card-title">D. Decisions Made</h2>
+              <p class="muted" style="margin:0;">Only decisions explicitly supported by the transcript. Never turn suggestions into confirmed decisions.</p>
+            </div>
+            <button type="button" id="add-decision-btn" class="btn btn-secondary btn-sm">+ Add Decision</button>
+          </div>
+          <div id="decisions-list"></div>
+        </section>
+
+        <!-- E. Action Items -->
+        <section class="card">
+          <div class="card-header-row">
+            <div>
+              <h2 class="card-title">E. Action Items</h2>
+              <p class="muted" style="margin:0;">Leave owner or deadline blank to record explicitly as "Not specified".</p>
+            </div>
+            <button type="button" id="open-action-form-btn" class="btn btn-secondary btn-sm">+ Add Action Item</button>
+          </div>
+
+          <form id="action-item-form" class="card hidden" style="background:var(--bg);margin-bottom:14px;">
+            <div class="grid-3">
+              <div class="field" style="grid-column:span 2;">
+                <label for="ai-desc">Task Description *</label>
+                <input id="ai-desc" type="text" required maxlength="1000" placeholder="Action to complete…" />
+              </div>
+              <div class="field">
+                <label for="ai-status">Status</label>
+                <select id="ai-status">
+                  <option value="pending">Pending</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="completed">Completed</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="ai-owner">Responsible Person (leave blank if Not specified)</label>
+                <input id="ai-owner" type="text" maxlength="120" placeholder="Not specified" />
+              </div>
+              <div class="field">
+                <label for="ai-deadline">Deadline (leave blank if Not specified)</label>
+                <input id="ai-deadline" type="text" maxlength="120" placeholder="Not specified" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="btn btn-primary btn-sm">Save Action Item</button>
+              <button type="button" id="cancel-action-btn" class="btn btn-secondary btn-sm">Cancel</button>
+            </div>
+          </form>
+
+          <div id="action-items-container"></div>
+        </section>
+
+        <!-- F. Additional Notes -->
+        <section class="card">
+          <div class="card-header-row">
+            <h2 class="card-title">F. Additional Notes &amp; Open Questions</h2>
+            <button type="button" id="add-note-btn" class="btn btn-secondary btn-sm">+ Add Note</button>
+          </div>
+          <div id="notes-list"></div>
+        </section>
+      </div>
+
+      <div id="minutes-empty-mount"></div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/minutes.js"></script>
+</body>
+</html>

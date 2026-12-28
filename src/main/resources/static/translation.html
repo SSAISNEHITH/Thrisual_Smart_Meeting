@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Translation — MeetingMinutes</title>
+  <link rel="icon" type="image/svg+xml" href="/images/logo.svg" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell-mount">
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Transcript Translation</h1>
+          <p class="page-subtitle">Compare the preserved original transcript side by side with the translated version.</p>
+        </div>
+        <a id="next-minutes-link" href="/minutes.html" class="btn btn-secondary">Next: Meeting Minutes</a>
+      </div>
+
+      <div id="meeting-selector-mount"></div>
+      <div id="provider-banner"></div>
+
+      <section class="card hidden" id="translation-controls-card">
+        <div class="flex-between">
+          <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
+            <div class="field" style="margin:0;min-width:220px;">
+              <label for="target-lang-select">Target Language</label>
+              <select id="target-lang-select"></select>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;padding-bottom:9px;cursor:pointer;">
+              <input type="checkbox" id="overwrite-manual-toggle" />
+              Overwrite manually edited translations
+            </label>
+            <button type="button" id="translate-btn" class="btn btn-primary">Translate Transcript</button>
+          </div>
+          <div class="muted" id="source-lang-label"></div>
+        </div>
+
+        <div id="existing-langs-row" class="participants-chips mt-12"></div>
+        <div id="translation-warning" class="alert alert-warn mt-12 hidden" role="status"></div>
+      </section>
+
+      <div id="translation-rows-mount"></div>
+      <div id="translation-empty-mount"></div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/translation.js"></script>
+</body>
+</html>

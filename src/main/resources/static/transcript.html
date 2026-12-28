@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Transcript Review — MeetingMinutes</title>
+  <link rel="icon" type="image/svg+xml" href="/images/logo.svg" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell-mount">
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Transcript Generation &amp; Review</h1>
+          <p class="page-subtitle">Review verbatim speech, verify speaker labels, edit segments, and inspect revision history.</p>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="generate-tx-btn" class="btn btn-primary">Generate Transcript</button>
+          <button type="button" id="toggle-history-btn" class="btn btn-secondary">Revision History</button>
+          <a id="next-translation-link" href="/translation.html" class="btn btn-secondary">Next: Translation</a>
+        </div>
+      </div>
+
+      <div id="meeting-selector-mount"></div>
+      <div id="provider-banner"></div>
+      <div id="tx-status-banner"></div>
+      <div id="diarization-banner"></div>
+
+      <div id="tx-workspace" class="hidden">
+        <section class="card" id="audio-player-card">
+          <div class="card-header-row" style="margin-bottom:8px;">
+            <strong style="font-size:13.5px;">Audio Playback</strong>
+            <span class="muted" id="tx-meta-summary"></span>
+          </div>
+          <audio id="review-audio-player" controls></audio>
+        </section>
+
+        <section class="card">
+          <div class="card-header-row">
+            <div>
+              <h2 class="card-title">Speakers &amp; Language</h2>
+              <p class="muted" style="margin:0;">Rename speaker labels using participant names after confirming who spoke.</p>
+            </div>
+            <div class="btn-row">
+              <select id="original-lang-select" style="width:auto;min-width:190px;" aria-label="Original spoken language"></select>
+              <button type="button" id="save-lang-btn" class="btn btn-secondary btn-sm">Update Language</button>
+            </div>
+          </div>
+
+          <div id="speaker-list" class="speaker-chips"></div>
+          <form id="add-speaker-form" class="btn-row">
+            <input id="new-speaker-name" type="text" maxlength="80" placeholder="Add speaker label manually…" style="max-width:260px;" />
+            <button type="submit" class="btn btn-secondary btn-sm">Add Speaker</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header-row">
+            <h2 class="card-title">Transcript Segments</h2>
+            <div class="btn-row">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
+                <input type="checkbox" id="show-deleted-toggle" />
+                Show deleted segments
+              </label>
+              <button type="button" id="open-add-seg-btn" class="btn btn-secondary btn-sm">+ Add Segment</button>
+            </div>
+          </div>
+
+          <form id="add-segment-form" class="card hidden" style="background:var(--bg);margin-bottom:14px;">
+            <h3 class="card-title" style="font-size:14.5px;margin-bottom:10px;">Add Missing Segment Manually</h3>
+            <div class="grid-3">
+              <div class="field">
+                <label for="seg-add-speaker">Speaker</label>
+                <select id="seg-add-speaker"></select>
+              </div>
+              <div class="field">
+                <label for="seg-add-start">Start Time (MM:SS)</label>
+                <input id="seg-add-start" type="text" value="00:00" placeholder="00:00" required />
+              </div>
+              <div class="field">
+                <label for="seg-add-end">End Time (MM:SS)</label>
+                <input id="seg-add-end" type="text" value="00:10" placeholder="00:10" required />
+              </div>
+            </div>
+            <div class="field">
+              <label for="seg-add-text">Spoken Text *</label>
+              <textarea id="seg-add-text" required maxlength="10000" placeholder="Enter exact spoken words…"></textarea>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="btn btn-primary btn-sm">Save Segment</button>
+              <button type="button" id="cancel-add-seg-btn" class="btn btn-secondary btn-sm">Cancel</button>
+            </div>
+          </form>
+
+          <div id="segments-container" class="segment-list"></div>
+        </section>
+
+        <section id="history-card" class="card hidden">
+          <h2 class="card-title">Revision History</h2>
+          <p class="card-desc">Original AI text and every edit, speaker rename, addition, or deletion are preserved.</p>
+          <div id="history-list"></div>
+        </section>
+      </div>
+
+      <div id="tx-empty-mount"></div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/transcript.js"></script>
+</body>
+</html>

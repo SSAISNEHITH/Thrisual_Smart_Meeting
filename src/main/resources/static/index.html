@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In — MeetingMinutes</title>
+  <link rel="icon" type="image/svg+xml" href="/images/logo.svg" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="auth-card" aria-labelledby="auth-heading">
+      <div class="brand-row">
+        <img src="/images/logo.svg" alt="" />
+        <div>
+          <div class="brand-name">MeetingMinutes</div>
+          <div class="brand-sub">Transcription, Translation &amp; Minutes</div>
+        </div>
+      </div>
+
+      <h1 id="auth-heading" style="margin:0 0 6px;font-size:21px;font-weight:700;">Loading workspace…</h1>
+      <p id="auth-subtitle" class="muted" style="margin:0 0 20px;">Checking authentication status…</p>
+
+      <div id="auth-error" class="alert alert-danger hidden" role="alert"></div>
+
+      <form id="auth-form" class="hidden" novalidate>
+        <div id="display-name-field" class="field hidden">
+          <label for="display-name">Full Name</label>
+          <input id="display-name" type="text" autocomplete="name" maxlength="80" placeholder="Enter your name" />
+        </div>
+
+        <div class="field">
+          <label for="email">Email Address</label>
+          <input id="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com" />
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" type="password" required maxlength="128" placeholder="Enter password" />
+          <span id="password-hint" class="field-hint hidden">Use at least 10 characters to protect private recordings and transcripts.</span>
+        </div>
+
+        <button id="auth-submit" type="submit" class="btn btn-primary" style="width:100%;margin-top:6px;">
+          Continue
+        </button>
+      </form>
+
+      <p class="muted" style="margin:18px 0 0;font-size:12px;">
+        Private single-owner workspace backed by MySQL. Audio recordings are never publicly served.
+      </p>
+    </section>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/auth.js"></script>
+</body>
+</html>
