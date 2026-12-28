@@ -61,6 +61,9 @@
 
     if (options.rawResponse) {
       if (!response.ok) {
+        if (response.status === 401 && !url.startsWith('/api/auth/')) {
+          window.location.href = '/index.html';
+        }
         throw await parseError(response);
       }
       return response;
@@ -71,6 +74,9 @@
     const data = isJson ? await response.json().catch(() => null) : null;
 
     if (!response.ok) {
+      if (response.status === 401 && !url.startsWith('/api/auth/')) {
+        window.location.href = '/index.html';
+      }
       const err = new Error((data && data.error) || `Request failed (HTTP ${response.status}).`);
       err.status = response.status;
       err.code = data && data.code ? data.code : 'HTTP_ERROR';
