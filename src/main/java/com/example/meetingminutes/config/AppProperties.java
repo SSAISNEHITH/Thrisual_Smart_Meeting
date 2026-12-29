@@ -61,6 +61,7 @@ public class AppProperties {
         private Deepgram deepgram = new Deepgram();
         private AssemblyAi assemblyai = new AssemblyAi();
         private OpenAi openai = new OpenAi();
+        private Groq groq = new Groq();
         private Gemini gemini = new Gemini();
         private Anthropic anthropic = new Anthropic();
 
@@ -76,6 +77,8 @@ public class AppProperties {
         public void setAssemblyai(AssemblyAi v) { this.assemblyai = v; }
         public OpenAi getOpenai() { return openai; }
         public void setOpenai(OpenAi v) { this.openai = v; }
+        public Groq getGroq() { return groq; }
+        public void setGroq(Groq v) { this.groq = v; }
         public Gemini getGemini() { return gemini; }
         public void setGemini(Gemini v) { this.gemini = v; }
         public Anthropic getAnthropic() { return anthropic; }
@@ -127,9 +130,25 @@ public class AppProperties {
         public void setBaseUrl(String v) { this.baseUrl = v; }
     }
 
+    public static class Groq {
+        private String apiKey = "";
+        private String transcriptionModel = "whisper-large-v3-turbo";
+        private String llmModel = "openai/gpt-oss-120b";
+        private String baseUrl = "https://api.groq.com";
+
+        public String getApiKey() { return apiKey; }
+        public void setApiKey(String v) { this.apiKey = v; }
+        public String getTranscriptionModel() { return transcriptionModel; }
+        public void setTranscriptionModel(String v) { this.transcriptionModel = v; }
+        public String getLlmModel() { return llmModel; }
+        public void setLlmModel(String v) { this.llmModel = v; }
+        public String getBaseUrl() { return baseUrl; }
+        public void setBaseUrl(String v) { this.baseUrl = v; }
+    }
+
     public static class Gemini {
         private String apiKey = "";
-        private String model = "gemini-3.8-flash";
+        private String model = "gemini-3.1-flash-lite";
         private String baseUrl = "https://generativelanguage.googleapis.com";
 
         public String getApiKey() { return apiKey; }

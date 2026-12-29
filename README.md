@@ -85,7 +85,8 @@ All AI keys stay strictly in **server environment variables** — never in front
 | Speech-to-text + Diarization + Language Detection | **Deepgram** | `DEEPGRAM_API_KEY` | Recommended for dedicated acoustic speaker diarization (`nova-3`). |
 | Speech-to-text + Diarization + Language Detection | **AssemblyAI** | `ASSEMBLYAI_API_KEY` | Async upload + poll workflow with `speaker_labels: true`. |
 | Transcription + Translation + Minutes | **OpenAI** | `OPENAI_API_KEY` | Default `OPENAI_TRANSCRIPTION_MODEL=gpt-4o-transcribe-diarize` (max 25 MB/file). `whisper-1` disables diarization honestly. |
-| Single-key All-in-One (STT + Translation + Minutes) | **Google Gemini** | `GEMINI_API_KEY` | Uses inline audio ≤18 MB and Files API (with post-job remote deletion) for larger files. Speaker labels are marked *uncertain* for human verification. |
+| Fast Single-key All-in-One (STT + Translation + Minutes) | **Groq** | `GROQ_API_KEY` | Uses `whisper-large-v3-turbo` (max 25 MB/file; no acoustic diarization — add/rename speakers manually) + `openai/gpt-oss-120b`. |
+| Single-key All-in-One (STT + Translation + Minutes) | **Google Gemini** | `GEMINI_API_KEY` | Default `gemini-3.1-flash-lite`. Uses inline audio ≤18 MB and Files API (with post-job remote deletion) for larger files. Speaker labels are marked *uncertain* for human verification. |
 | Translation + Minutes only | **Anthropic** | `ANTHROPIC_API_KEY` | Pair with Deepgram, AssemblyAI, OpenAI, or Gemini for transcription. |
 
 PowerShell example (choose one or more):
@@ -140,7 +141,7 @@ By default the server binds to `http://127.0.0.1:8080`.
 ## 5. Testing Checklist
 
 1. **Dashboard (`dashboard.html`)**: Confirm empty state with 0 meetings; verify statistics match MySQL records.
-2. **Meeting Setup & Recording (`meeting.html`)**: Create a meeting with title, date, participants, and description. Start, pause, resume, and stop audio recording (test denying mic permission too). Preview and save the recording, or upload a WAV/MP3/WebM/M4A file. Try uploading an invalid `.txt`/`.exe` renamed to `.wav` and confirm rejection.
+2. **Meeting Setup & Recording (`meeting.html`)**: Create a meeting with title, date, participants, and description. Start, pause, resume, and stop audio recording (auto-compressed in real time to 32 kbps mono Opus/WebM, ~14 MB/hour; test denying mic permission too). Preview and save the recording, or upload a WAV/MP3/WebM/M4A file using the built-in **Audio Compression Option** (`Standard Speech 16 kHz mono WAV`, `Maximum Speech 8 kHz mono WAV`, or `None` — automatically keeps the original file if smaller). Try uploading an invalid `.txt`/`.exe` renamed to `.wav` and confirm rejection.
 3. **Transcript Review (`transcript.html`)**: Click **Generate Transcript** (confirm `503` guidance if unconfigured, or real transcript + timestamps + diarization status if configured). Test audio seeking by clicking a timestamp, adding a segment manually, editing text (original preserved), renaming a speaker, deleting/restoring a segment, and viewing **Revision History**.
 4. **Translation (`translation.html`)**: Choose a target language, run **Translate Transcript** (or enter manual translations), verify original text stays intact side by side, and edit individual translations.
 5. **Meeting Minutes (`minutes.html`)**: Click **Generate Minutes (AI)** (or compose manually), confirm absent owners/deadlines display `"Not specified"`, edit sections, manage action item status, and click **Review & Approve**.

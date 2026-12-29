@@ -34,12 +34,15 @@
   const recStopBtn = document.getElementById('rec-stop-btn');
   const recError = document.getElementById('rec-error');
   const recPreviewBox = document.getElementById('rec-preview-box');
+  const recCompressionInfo = document.getElementById('rec-compression-info');
   const recPreviewAudio = document.getElementById('rec-preview-audio');
   const recUploadBtn = document.getElementById('rec-upload-btn');
   const recDiscardBtn = document.getElementById('rec-discard-btn');
 
   // Upload controls
   const fileInput = document.getElementById('audio-file-input');
+  const compressionMode = document.getElementById('upload-compression-mode');
+  const compressionStatus = document.getElementById('upload-compression-status');
   const uploadBtn = document.getElementById('upload-file-btn');
   const uploadError = document.getElementById('upload-error');
 
@@ -231,8 +234,16 @@
       if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl);
       pendingPreviewUrl = URL.createObjectURL(result.blob);
       recPreviewAudio.src = pendingPreviewUrl;
+      if (recCompressionInfo) {
+        const savedPct = result.estimatedRawBytes > result.sizeBytes
+          ? Math.round(((result.estimatedRawBytes - result.sizeBytes) / result.estimatedRawBytes) * 100)
+          : 0;
+        recCompressionInfo.textContent = result.autoCompressed
+          ? `Compressed recording: ${UI.formatBytes(result.sizeBytes)} (${result.mimeType}, 32 kbps speech target — ~${savedPct}% smaller than uncompressed PCM).`
+          : `Recording size: ${UI.formatBytes(result.sizeBytes)} (${result.mimeType}).`;
+      }
       recPreviewBox.classList.remove('hidden');
-      UI.toast('Recording ready for preview. Click "Save Recording to Meeting" to persist it.', 'success');
+      UI.toast('Auto-compressed recording ready for preview. Click "Save Recording to Meeting" to persist it.', 'success');
     },
   });
 
@@ -310,14 +321,26 @@
     }
 
     uploadBtn.disabled = true;
-    uploadBtn.textContent = 'Uploading…';
+    uploadBtn.textContent = 'Preparing audio…';
+    compressionStatus.classList.remove('hidden');
+    compressionStatus.textContent = '';
     try {
+      const mode = compressionMode ? compressionMode.value : 'none';
+      const prepared = await AudioCompressor.compressAudioFile(file, mode, (msg) => {
+        compressionStatus.textContent = msg;
+      });
+      compressionStatus.textContent = prepared.note;
+      uploadBtn.textContent = 'Uploading…';
+
       const fd = new FormData();
-      fd.append('audio', file, file.name);
+      fd.append('audio', prepared.blob, prepared.filename);
       fd.append('source', 'uploaded');
+      if (prepared.durationSeconds && prepared.durationSeconds > 0) {
+        fd.append('durationSeconds', String(prepared.durationSeconds));
+      }
       await API.upload(`/api/meetings/${encodeURIComponent(meetingId)}/audio`, fd);
       fileInput.value = '';
-      UI.toast('Audio file uploaded and validated successfully.', 'success');
+      UI.toast(prepared.compressed ? prepared.note : 'Audio file uploaded and validated successfully.', 'success');
       await loadMeeting();
     } catch (err) {
       uploadError.textContent = err.message || 'Audio upload failed.';

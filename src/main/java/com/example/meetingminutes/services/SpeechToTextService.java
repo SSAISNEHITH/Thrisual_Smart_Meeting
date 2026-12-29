@@ -73,14 +73,25 @@ public class SpeechToTextService {
         String provider = capabilities.resolveTranscriptionProvider();
         if (provider == null) {
             throw new ProviderNotConfiguredException(
-                    "No transcription AI provider is configured. Set DEEPGRAM_API_KEY, ASSEMBLYAI_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY in server environment variables."
+                    "No transcription AI provider is configured. Set DEEPGRAM_API_KEY, ASSEMBLYAI_API_KEY, OPENAI_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY in server environment variables."
             );
         }
 
         return switch (provider) {
             case "deepgram" -> transcribeWithDeepgram(audioBytes, mimeType, languageHint, stageCallback);
             case "assemblyai" -> transcribeWithAssemblyAi(audioBytes, languageHint, stageCallback);
-            case "openai" -> transcribeWithOpenAi(audioBytes, mimeType, filename, languageHint, stageCallback);
+            case "openai" -> transcribeWithOpenAiCompatible(
+                    "openai", "OpenAI",
+                    stripSlash(properties.getAi().getOpenai().getBaseUrl()) + "/v1/audio/transcriptions",
+                    properties.getAi().getOpenai().getApiKey(),
+                    properties.getAi().getOpenai().getTranscriptionModel(),
+                    audioBytes, mimeType, filename, languageHint, stageCallback);
+            case "groq" -> transcribeWithOpenAiCompatible(
+                    "groq", "Groq",
+                    stripSlash(properties.getAi().getGroq().getBaseUrl()) + "/openai/v1/audio/transcriptions",
+                    properties.getAi().getGroq().getApiKey(),
+                    properties.getAi().getGroq().getTranscriptionModel(),
+                    audioBytes, mimeType, filename, languageHint, stageCallback);
             case "gemini" -> transcribeWithGemini(audioBytes, mimeType, languageHint, stageCallback);
             default -> throw new ProviderNotConfiguredException("Unsupported transcription provider configured.");
         };
@@ -248,18 +259,17 @@ public class SpeechToTextService {
         return new TranscriptionResult("assemblyai", model != null ? model : "assemblyai-v2", lang, langConf, duration, diarization);
     }
 
-    private TranscriptionResult transcribeWithOpenAi(
+    private TranscriptionResult transcribeWithOpenAiCompatible(
+            String providerId, String providerLabel, String endpointUrl, String apiKey, String model,
             byte[] audioBytes, String mimeType, String filename, String languageHint, BiConsumer<String, String> stageCallback
     ) {
         if (audioBytes.length > OPENAI_MAX_BYTES) {
             throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE_FOR_PROVIDER",
-                    "Audio exceeds OpenAI's 25 MB limit. Configure Deepgram, AssemblyAI, or Gemini for larger recordings.");
+                    "Audio exceeds " + providerLabel + "'s 25 MB limit. Configure Deepgram, AssemblyAI, or Gemini for larger recordings.");
         }
 
-        var cfg = properties.getAi().getOpenai();
-        String model = cfg.getTranscriptionModel();
-        boolean isDiarize = model.toLowerCase().contains("diarize");
-        notify(stageCallback, "uploading_to_openai", null);
+        boolean isDiarize = "openai".equals(providerId) && model.toLowerCase().contains("diarize");
+        notify(stageCallback, "uploading_to_" + providerId, null);
 
         String boundary = "----MMBoundary" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -283,14 +293,14 @@ public class SpeechToTextService {
         }
 
         HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(stripSlash(cfg.getBaseUrl()) + "/v1/audio/transcriptions"))
+                .uri(URI.create(endpointUrl))
                 .timeout(requestTimeout())
-                .header("Authorization", "Bearer " + cfg.getApiKey())
+                .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(baos.toByteArray()))
                 .build();
 
-        JsonNode root = executeJson(req, "OpenAI");
+        JsonNode root = executeJson(req, providerLabel);
         List<RawSegment> raw = new ArrayList<>();
         JsonNode segs = root.path("segments");
         if (segs.isArray() && !segs.isEmpty()) {
@@ -306,14 +316,31 @@ public class SpeechToTextService {
             raw.add(new RawSegment(null, 0L, Math.round(dur * 1000), root.path("text").asText().trim(), null, null));
         }
 
-        String lang = nullableText(root.path("language"));
+        String lang = normalizeWhisperLanguage(nullableText(root.path("language")));
         if (lang == null && languageHint != null && !languageHint.isBlank()) lang = languageHint.trim();
         Double duration = root.has("duration") && root.get("duration").isNumber() ? root.get("duration").asDouble() : null;
 
         String note = isDiarize ? null
-                : "Speaker diarization is unavailable with OpenAI model \"" + model + "\".";
-        DiarizationResult diarization = speakerService.normalize("oai", raw, isDiarize, false, note);
-        return new TranscriptionResult("openai", model, lang, null, duration, diarization);
+                : "Speaker diarization is unavailable with " + providerLabel + " model \"" + model + "\". You can add and assign speakers manually.";
+        DiarizationResult diarization = speakerService.normalize("groq".equals(providerId) ? "groq" : "oai", raw, isDiarize, false, note);
+        return new TranscriptionResult(providerId, model, lang, null, duration, diarization);
+    }
+
+    private static final Map<String, String> WHISPER_LANG_CODES = Map.ofEntries(
+            Map.entry("english", "en"), Map.entry("spanish", "es"), Map.entry("french", "fr"),
+            Map.entry("german", "de"), Map.entry("italian", "it"), Map.entry("portuguese", "pt"),
+            Map.entry("hindi", "hi"), Map.entry("telugu", "te"), Map.entry("tamil", "ta"),
+            Map.entry("bengali", "bn"), Map.entry("arabic", "ar"), Map.entry("chinese", "zh-CN"),
+            Map.entry("japanese", "ja"), Map.entry("korean", "ko"), Map.entry("russian", "ru"),
+            Map.entry("dutch", "nl"), Map.entry("turkish", "tr"), Map.entry("urdu", "ur"),
+            Map.entry("malayalam", "ml"), Map.entry("kannada", "kn"), Map.entry("marathi", "mr"),
+            Map.entry("punjabi", "pa"), Map.entry("gujarati", "gu")
+    );
+
+    private static String normalizeWhisperLanguage(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String lower = raw.trim().toLowerCase();
+        return WHISPER_LANG_CODES.getOrDefault(lower, raw.trim());
     }
 
     private TranscriptionResult transcribeWithGemini(

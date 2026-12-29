@@ -175,4 +175,36 @@ class AiServicesContractTest {
         assertEquals("नमस्ते टीम।", result.diarization().segments().get(0).text());
         assertEquals(DiarizationStatus.uncertain, result.diarization().status());
     }
+
+    @Test
+    void groqWhisperTranscriptionNormalizesLanguageAndMarksDiarizationUnavailable() {
+        server.createContext("/openai/v1/audio/transcriptions", exchange -> {
+            String json = """
+                    {
+                      "language": "English",
+                      "duration": 9.2,
+                      "segments": [{"start": 0.5, "end": 4.5, "text": "Hello everyone, welcome to the meeting."}]
+                    }
+                    """;
+            byte[] body = json.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) { os.write(body); }
+        });
+
+        props.getAi().getGroq().setApiKey("gsk_test_not_real");
+        props.getAi().getGroq().setBaseUrl(baseUrl);
+
+        SpeechToTextService stt = new SpeechToTextService(
+                props, new AiCapabilitiesService(props), new SpeakerIdentificationService(), httpClient, mapper);
+        var result = stt.transcribe(new byte[128], "audio/wav", "test.wav", null, null);
+
+        assertEquals("groq", result.provider());
+        assertEquals("whisper-large-v3-turbo", result.model());
+        assertEquals("en", result.detectedLanguage());
+        assertEquals(9.2, result.durationSeconds());
+        assertEquals(DiarizationStatus.unavailable, result.diarization().status());
+        assertEquals(500L, result.diarization().segments().get(0).startMs());
+        assertEquals(4500L, result.diarization().segments().get(0).endMs());
+    }
 }

@@ -5,14 +5,17 @@
  * Never fakes recording state when microphone access fails.
  */
 (function () {
+  // 32 kbps mono Opus/WebM keeps speech crisp while shrinking 1 hour of audio to ~14 MB
+  const TARGET_AUDIO_BITS_PER_SECOND = 32000;
+
   function pickSupportedMimeType() {
     if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) {
       return '';
     }
     const candidates = [
       'audio/webm;codecs=opus',
-      'audio/webm',
       'audio/ogg;codecs=opus',
+      'audio/webm',
       'audio/mp4',
     ];
     for (const type of candidates) {
@@ -70,6 +73,8 @@
       try {
         this.stream = await navigator.mediaDevices.getUserMedia({
           audio: {
+            channelCount: 1,
+            sampleRate: 16000,
             echoCancellation: true,
             noiseSuppression: true,
             autoGainControl: true,
@@ -105,15 +110,24 @@
       });
 
       this.mimeType = pickSupportedMimeType();
+      this.bitrateApplied = false;
       try {
-        this.mediaRecorder = this.mimeType
-          ? new MediaRecorder(this.stream, { mimeType: this.mimeType })
-          : new MediaRecorder(this.stream);
-      } catch (err) {
-        this.releaseStream();
-        this.setState('idle');
-        this.onError('Failed to initialize audio recorder: ' + (err && err.message ? err.message : 'Unsupported browser configuration.'));
-        return false;
+        const opts = this.mimeType
+          ? { mimeType: this.mimeType, audioBitsPerSecond: TARGET_AUDIO_BITS_PER_SECOND }
+          : { audioBitsPerSecond: TARGET_AUDIO_BITS_PER_SECOND };
+        this.mediaRecorder = new MediaRecorder(this.stream, opts);
+        this.bitrateApplied = true;
+      } catch {
+        try {
+          this.mediaRecorder = this.mimeType
+            ? new MediaRecorder(this.stream, { mimeType: this.mimeType })
+            : new MediaRecorder(this.stream);
+        } catch (err) {
+          this.releaseStream();
+          this.setState('idle');
+          this.onError('Failed to initialize audio recorder: ' + (err && err.message ? err.message : 'Unsupported browser configuration.'));
+          return false;
+        }
       }
 
       this.mediaRecorder.addEventListener('dataavailable', (event) => {
@@ -144,10 +158,17 @@
         }
 
         const ext = finalMime.includes('ogg') ? '.ogg' : finalMime.includes('mp4') ? '.m4a' : '.webm';
+        const durationSeconds = Math.round((this.elapsedMs / 1000) * 100) / 100;
+        // Estimate equivalent uncompressed 48 kHz 16-bit stereo PCM WAV size for honest savings note
+        const estimatedRawBytes = Math.round(durationSeconds * 48000 * 2 * 2);
         this.onComplete({
           blob,
           mimeType: finalMime,
-          durationSeconds: Math.round((this.elapsedMs / 1000) * 100) / 100,
+          durationSeconds,
+          sizeBytes: blob.size,
+          estimatedRawBytes,
+          autoCompressed: this.bitrateApplied,
+          targetBitrateBps: TARGET_AUDIO_BITS_PER_SECOND,
           extension: ext,
           interrupted: this.wasInterrupted,
         });

@@ -123,7 +123,7 @@ public class TranscriptionJobService {
         String provider = capabilities.resolveTranscriptionProvider();
         if (provider == null) {
             throw new ProviderNotConfiguredException(
-                    "No transcription AI provider is configured. Set DEEPGRAM_API_KEY, ASSEMBLYAI_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY in server environment variables."
+                    "No transcription AI provider is configured. Set DEEPGRAM_API_KEY, ASSEMBLYAI_API_KEY, OPENAI_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY in server environment variables."
             );
         }
 

@@ -72,7 +72,7 @@ public class MeetingSummaryService {
         String provider = capabilities.resolveLlmProvider();
         if (provider == null) {
             throw new ProviderNotConfiguredException(
-                    "No LLM AI provider is configured for minutes generation. Set OPENAI_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY in server environment variables."
+                    "No LLM AI provider is configured for minutes generation. Set OPENAI_API_KEY, GROQ_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY in server environment variables."
             );
         }
 

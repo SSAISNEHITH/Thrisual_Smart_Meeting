@@ -143,7 +143,7 @@ public class TranslationService {
         String provider = capabilities.resolveLlmProvider();
         if (provider == null) {
             throw new ProviderNotConfiguredException(
-                    "No translation AI provider is configured. Set OPENAI_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY in server environment variables."
+                    "No translation AI provider is configured. Set OPENAI_API_KEY, GROQ_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY in server environment variables."
             );
         }
 
@@ -326,10 +326,16 @@ public class TranslationService {
     JsonNode invokeLlmJson(String provider, String systemPrompt, String userContent) {
         Duration timeout = Duration.ofSeconds(Math.max(10, properties.getAi().getRequestTimeoutSeconds()));
         try {
-            if ("openai".equals(provider)) {
-                var cfg = properties.getAi().getOpenai();
+            if ("openai".equals(provider) || "groq".equals(provider)) {
+                boolean isGroq = "groq".equals(provider);
+                String baseUrl = isGroq ? properties.getAi().getGroq().getBaseUrl() : properties.getAi().getOpenai().getBaseUrl();
+                String endpoint = stripSlash(baseUrl) + (isGroq ? "/openai/v1/chat/completions" : "/v1/chat/completions");
+                String apiKey = isGroq ? properties.getAi().getGroq().getApiKey() : properties.getAi().getOpenai().getApiKey();
+                String model = isGroq ? properties.getAi().getGroq().getLlmModel() : properties.getAi().getOpenai().getLlmModel();
+                String label = isGroq ? "Groq" : "OpenAI";
+
                 Map<String, Object> body = Map.of(
-                        "model", cfg.getLlmModel(),
+                        "model", model,
                         "temperature", 0.1,
                         "response_format", Map.of("type", "json_object"),
                         "messages", List.of(
@@ -338,15 +344,15 @@ public class TranslationService {
                         )
                 );
                 HttpRequest req = HttpRequest.newBuilder()
-                        .uri(URI.create(stripSlash(cfg.getBaseUrl()) + "/v1/chat/completions"))
+                        .uri(URI.create(endpoint))
                         .timeout(timeout)
-                        .header("Authorization", "Bearer " + cfg.getApiKey())
+                        .header("Authorization", "Bearer " + apiKey)
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body), StandardCharsets.UTF_8))
                         .build();
-                JsonNode res = httpHelper.executeJson(req, "OpenAI");
+                JsonNode res = httpHelper.executeJson(req, label);
                 String content = res.path("choices").path(0).path("message").path("content").asText("");
-                if (content.isBlank()) throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_EMPTY_RESPONSE", "OpenAI returned an empty response.");
+                if (content.isBlank()) throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_EMPTY_RESPONSE", label + " returned an empty response.");
                 return httpHelper.extractJson(content);
             }
             if ("gemini".equals(provider)) {
@@ -411,6 +417,7 @@ public class TranslationService {
     String resolveModelName(String provider) {
         return switch (provider) {
             case "openai" -> properties.getAi().getOpenai().getLlmModel();
+            case "groq" -> properties.getAi().getGroq().getLlmModel();
             case "gemini" -> properties.getAi().getGemini().getModel();
             case "anthropic" -> properties.getAi().getAnthropic().getModel();
             default -> "unknown";
