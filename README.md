@@ -1,6 +1,6 @@
-# Thrisual Smart Meeting — AI Meeting Transcription, Translation & Minutes Generator
+# MeetScribe — AI-Powered Meeting Intelligence Platform
 
-> A web application that helps record, transcribe, translate, and generate minutes for meetings, debates, interviews, and discussions.
+> **Listen. Understand. Document.** MeetScribe records conversations, converts speech into text, identifies speakers when supported, translates transcripts side by side, generates structured meeting minutes, extracts decisions and action items, and organizes meeting information.
 
 A complete **Java 21 + Spring Boot 3.5 + MySQL 8 + Maven + HTML5/CSS3/Vanilla JavaScript** web application for recording/uploading meeting audio, transcribing speech via real external AI providers, identifying speakers when supported, translating transcripts side by side, drafting evidence-grounded meeting minutes, and exporting formatted PDF and DOCX documents.
 
@@ -141,7 +141,7 @@ By default the server binds to `http://127.0.0.1:8080`.
 ## 5. Testing Checklist
 
 1. **Dashboard (`dashboard.html`)**: Confirm empty state with 0 meetings; verify statistics match MySQL records.
-2. **Meeting Setup & Recording (`meeting.html`)**: Create a meeting with title, date, participants, and description. Start, pause, resume, and stop audio recording (auto-compressed in real time to 32 kbps mono Opus/WebM, ~14 MB/hour; test denying mic permission too). Preview and save the recording, or upload a WAV/MP3/WebM/M4A file using the built-in **Audio Compression Option** (`Standard Speech 16 kHz mono WAV`, `Maximum Speech 8 kHz mono WAV`, or `None` — automatically keeps the original file if smaller). Try uploading an invalid `.txt`/`.exe` renamed to `.wav` and confirm rejection.
+2. **Meeting Setup & Recording (`meeting.html`)**: Create a meeting with title, date, participants, and description. Confirm participant consent, then start, pause, resume, and stop audio recording (auto-compressed in real time to 32 kbps mono Opus/WebM, ~14 MB/hour; test denying mic permission too). Use **`Stop & Generate All`**, **`Upload & Generate Everything`**, or **`Generate All`** to run transcription, optional translation, and draft minutes in one click with live stage polling and instant PDF/DOCX downloads. Try uploading an invalid `.txt`/`.exe` renamed to `.wav` and confirm rejection.
 3. **Transcript Review (`transcript.html`)**: Click **Generate Transcript** (confirm `503` guidance if unconfigured, or real transcript + timestamps + diarization status if configured). Test audio seeking by clicking a timestamp, adding a segment manually, editing text (original preserved), renaming a speaker, deleting/restoring a segment, and viewing **Revision History**.
 4. **Translation (`translation.html`)**: Choose a target language, run **Translate Transcript** (or enter manual translations), verify original text stays intact side by side, and edit individual translations.
 5. **Meeting Minutes (`minutes.html`)**: Click **Generate Minutes (AI)** (or compose manually), confirm absent owners/deadlines display `"Not specified"`, edit sections, manage action item status, and click **Review & Approve**.

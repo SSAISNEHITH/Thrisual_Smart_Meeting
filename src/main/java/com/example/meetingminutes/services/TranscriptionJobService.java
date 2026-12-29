@@ -21,7 +21,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.*;
@@ -39,11 +43,14 @@ public class TranscriptionJobService {
     private final SpeakerRepository speakerRepo;
     private final TranscriptSegmentRepository segmentRepo;
     private final TranscriptRevisionRepository revisionRepo;
+    private final TranslationRepository translationRepo;
+    private final TranslationSegmentRepository translationSegmentRepo;
     private final UserRepository userRepo;
     private final AudioStorageService storageService;
     private final AiCapabilitiesService capabilities;
     private final SpeechToTextService sttService;
     private final Executor aiTaskExecutor;
+    private final TransactionTemplate txTemplate;
 
     public TranscriptionJobService(
             MeetingRepository meetingRepo,
@@ -53,11 +60,14 @@ public class TranscriptionJobService {
             SpeakerRepository speakerRepo,
             TranscriptSegmentRepository segmentRepo,
             TranscriptRevisionRepository revisionRepo,
+            TranslationRepository translationRepo,
+            TranslationSegmentRepository translationSegmentRepo,
             UserRepository userRepo,
             AudioStorageService storageService,
             AiCapabilitiesService capabilities,
             SpeechToTextService sttService,
-            @Qualifier("aiTaskExecutor") Executor aiTaskExecutor
+            @Qualifier("aiTaskExecutor") Executor aiTaskExecutor,
+            PlatformTransactionManager transactionManager
     ) {
         this.meetingRepo = meetingRepo;
         this.audioRepo = audioRepo;
@@ -66,11 +76,14 @@ public class TranscriptionJobService {
         this.speakerRepo = speakerRepo;
         this.segmentRepo = segmentRepo;
         this.revisionRepo = revisionRepo;
+        this.translationRepo = translationRepo;
+        this.translationSegmentRepo = translationSegmentRepo;
         this.userRepo = userRepo;
         this.storageService = storageService;
         this.capabilities = capabilities;
         this.sttService = sttService;
         this.aiTaskExecutor = aiTaskExecutor;
+        this.txTemplate = new TransactionTemplate(transactionManager);
     }
 
     @Transactional
@@ -171,7 +184,19 @@ public class TranscriptionJobService {
         final String recId = audio.getId();
         final String hint = languageHint != null ? languageHint.trim() : null;
 
-        aiTaskExecutor.execute(() -> executeJob(jobId, meetingId, recId, storageKey, mime, origFilename, hint, ownerId, forceOverwrite));
+        // Dispatch async work ONLY after DB commit so the worker sees the queued job row reliably.
+        Runnable dispatch = () -> aiTaskExecutor.execute(
+                () -> executeJob(jobId, meetingId, recId, storageKey, mime, origFilename, hint, ownerId, forceOverwrite));
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatch.run();
+                }
+            });
+        } else {
+            dispatch.run();
+        }
 
         return MeetingService.toJobDto(job);
     }
@@ -180,65 +205,90 @@ public class TranscriptionJobService {
             String jobId, String meetingId, String audioId, String storageKey,
             String mimeType, String originalFilename, String languageHint, String ownerId, boolean forceOverwrite
     ) {
+        long startNanos = System.nanoTime();
+        String currentStage = "reading_audio";
         try {
-            updateStage(jobId, "reading_audio", null, true);
+            updateStage(jobId, currentStage, null, true);
             byte[] audioBytes = storageService.readBytes(storageKey);
+            log.info("Transcription job {} started ({} bytes, mime={})", jobId, audioBytes.length, mimeType);
 
+            currentStage = "transcribing";
             TranscriptionResult result = sttService.transcribe(
                     audioBytes, mimeType, originalFilename, languageHint,
                     (stage, extId) -> updateStage(jobId, stage, extId, false)
             );
 
-            updateStage(jobId, "saving_transcript", null, false);
+            currentStage = "saving_transcript";
+            updateStage(jobId, currentStage, null, false);
             persistTranscriptionResult(jobId, meetingId, audioId, ownerId, forceOverwrite, result);
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            log.info("Transcription job {} completed via {} ({}) in {} ms ({} segment(s))",
+                    jobId, result.provider(), result.model(), elapsedMs, result.diarization().segments().size());
         } catch (ApiException e) {
-            log.warn("Transcription job {} failed [{}]: {}", jobId, e.getCode(), e.getMessage());
+            log.warn("Transcription job {} failed at stage {} [{}]: {}", jobId, currentStage, e.getCode(), e.getMessage());
             markFailed(jobId, meetingId, e.getCode(), e.getMessage());
         } catch (Exception e) {
-            log.error("Unexpected failure in transcription job {}: {}", jobId, e.getMessage());
+            log.error("Unexpected failure in transcription job {} at stage {}: {}", jobId, currentStage, e.getMessage(), e);
             markFailed(jobId, meetingId, "TRANSCRIPTION_FAILED",
                     "Transcription failed due to an unexpected error. Please verify audio integrity and provider configuration.");
         }
     }
 
-    @Transactional
-    protected void updateStage(String jobId, String stage, String externalJobId, boolean setStarted) {
-        ProcessingJobEntity job = jobRepo.findById(jobId).orElse(null);
-        if (job == null) return;
-        String now = Instant.now().toString();
-        job.setStatus(JobStatus.processing);
-        job.setProgressStage(stage);
-        if (externalJobId != null) job.setExternalJobId(externalJobId);
-        if (setStarted && job.getStartedAt() == null) job.setStartedAt(now);
-        job.setUpdatedAt(now);
-        jobRepo.save(job);
-    }
-
-    @Transactional
-    protected void markFailed(String jobId, String meetingId, String code, String message) {
-        String now = Instant.now().toString();
-        ProcessingJobEntity job = jobRepo.findById(jobId).orElse(null);
-        if (job != null) {
-            job.setStatus(JobStatus.failed);
-            job.setProgressStage("failed");
-            job.setErrorCode(code);
-            job.setErrorMessage(message);
-            job.setCompletedAt(now);
+    private void updateStage(String jobId, String stage, String externalJobId, boolean setStarted) {
+        // Use TransactionTemplate to avoid Spring @Transactional self-invocation bypass
+        txTemplate.executeWithoutResult(status -> {
+            ProcessingJobEntity job = jobRepo.findById(jobId).orElse(null);
+            if (job == null) return;
+            String now = Instant.now().toString();
+            job.setStatus(JobStatus.processing);
+            job.setProgressStage(stage);
+            if (externalJobId != null) job.setExternalJobId(externalJobId);
+            if (setStarted && job.getStartedAt() == null) job.setStartedAt(now);
             job.setUpdatedAt(now);
             jobRepo.save(job);
-        }
-        MeetingEntity m = meetingRepo.findById(meetingId).orElse(null);
-        if (m != null) {
-            m.setStatus(transcriptRepo.existsByMeetingId(meetingId) ? MeetingStatus.transcribed : MeetingStatus.failed);
-            m.setUpdatedAt(now);
-            meetingRepo.save(m);
-        }
+        });
     }
 
-    @Transactional
-    protected void persistTranscriptionResult(
+    private void markFailed(String jobId, String meetingId, String code, String message) {
+        txTemplate.executeWithoutResult(status -> {
+            String now = Instant.now().toString();
+            ProcessingJobEntity job = jobRepo.findById(jobId).orElse(null);
+            if (job != null) {
+                job.setStatus(JobStatus.failed);
+                job.setProgressStage("failed");
+                job.setErrorCode(code);
+                job.setErrorMessage(message);
+                job.setCompletedAt(now);
+                job.setUpdatedAt(now);
+                jobRepo.save(job);
+            }
+            MeetingEntity m = meetingRepo.findById(meetingId).orElse(null);
+            if (m != null) {
+                m.setStatus(transcriptRepo.existsByMeetingId(meetingId) ? MeetingStatus.transcribed : MeetingStatus.failed);
+                m.setUpdatedAt(now);
+                meetingRepo.save(m);
+            }
+        });
+    }
+
+    private void persistTranscriptionResult(
             String jobId, String meetingId, String audioId, String ownerId,
             boolean forceOverwrite, TranscriptionResult result
+    ) {
+        persistTranscriptionResult(jobId, meetingId, audioId, ownerId, forceOverwrite, result, true);
+    }
+
+    void persistTranscriptionResult(
+            String jobId, String meetingId, String audioId, String ownerId,
+            boolean forceOverwrite, TranscriptionResult result, boolean markJobCompleted
+    ) {
+        txTemplate.executeWithoutResult(status -> doPersistTranscriptionResult(
+                jobId, meetingId, audioId, ownerId, forceOverwrite, result, markJobCompleted));
+    }
+
+    private void doPersistTranscriptionResult(
+            String jobId, String meetingId, String audioId, String ownerId,
+            boolean forceOverwrite, TranscriptionResult result, boolean markJobCompleted
     ) {
         String now = Instant.now().toString();
         MeetingEntity meeting = meetingRepo.findById(meetingId).orElseThrow();
@@ -264,8 +314,19 @@ public class TranscriptionJobService {
             arch.setCreatedAt(now);
             revisionRepo.save(arch);
 
+            // Remove child rows in FK-safe order and FLUSH before inserting new speakers/segments.
+            // Without flush(), Hibernate can execute INSERT before DELETE and violate uk_speakers_transcript_raw.
+            var existingTranslations = translationRepo.findByTranscriptIdOrderByUpdatedAtDesc(tx.getId());
+            for (var tr : existingTranslations) {
+                translationSegmentRepo.deleteByTranslationId(tr.getId());
+            }
+            if (!existingTranslations.isEmpty()) {
+                translationSegmentRepo.flush();
+            }
             segmentRepo.deleteByTranscriptId(tx.getId());
+            segmentRepo.flush();
             speakerRepo.deleteByTranscriptId(tx.getId());
+            speakerRepo.flush();
             tx.setRevisionNumber(tx.getRevisionNumber() + 1);
         } else {
             tx = new TranscriptEntity();
@@ -340,13 +401,15 @@ public class TranscriptionJobService {
         meeting.setUpdatedAt(now);
         meetingRepo.save(meeting);
 
-        ProcessingJobEntity job = jobRepo.findById(jobId).orElse(null);
-        if (job != null) {
-            job.setStatus(JobStatus.completed);
-            job.setProgressStage("completed");
-            job.setCompletedAt(now);
-            job.setUpdatedAt(now);
-            jobRepo.save(job);
+        if (markJobCompleted) {
+            ProcessingJobEntity job = jobRepo.findById(jobId).orElse(null);
+            if (job != null) {
+                job.setStatus(JobStatus.completed);
+                job.setProgressStage("completed");
+                job.setCompletedAt(now);
+                job.setUpdatedAt(now);
+                jobRepo.save(job);
+            }
         }
     }
 }

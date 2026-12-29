@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dashboard — MeetingMinutes</title>
+  <title>Dashboard — MeetScribe</title>
   <link rel="icon" type="image/svg+xml" href="/images/logo.svg" />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
@@ -45,8 +45,17 @@
             <h2 class="card-title">Meetings</h2>
             <p class="muted" style="margin:0;">All records are loaded directly from your MySQL database.</p>
           </div>
-          <form id="search-form" style="display:flex;gap:8px;max-width:320px;width:100%;">
-            <input id="search-input" type="search" placeholder="Search meeting title…" aria-label="Search meetings" />
+          <form id="search-form" style="display:flex;gap:8px;max-width:490px;width:100%;flex-wrap:wrap;justify-content:flex-end;">
+            <input id="search-input" type="search" placeholder="Search meeting title…" aria-label="Search meetings" style="flex:1;min-width:170px;" />
+            <select id="status-filter" aria-label="Filter meetings by status" style="width:auto;min-width:155px;">
+              <option value="">All statuses</option>
+              <option value="draft">Draft</option>
+              <option value="audio_ready">Audio Ready</option>
+              <option value="transcribing">Processing</option>
+              <option value="transcribed">Transcribed</option>
+              <option value="approved">Minutes Approved</option>
+              <option value="failed">Failed</option>
+            </select>
             <button type="submit" class="btn btn-secondary btn-sm">Search</button>
           </form>
         </div>

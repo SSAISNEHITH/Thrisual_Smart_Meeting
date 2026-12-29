@@ -78,9 +78,14 @@ public class MeetingService {
 
     @Transactional(readOnly = true)
     public PagedMeetingsResponse listMeetings(String ownerId, String search, int page, int limit) {
+        return listMeetings(ownerId, search, null, page, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedMeetingsResponse listMeetings(String ownerId, String search, String status, int page, int limit) {
         int safePage = Math.max(1, page);
         int safeLimit = Math.min(50, Math.max(1, limit));
-        var paged = summaryDao.findMeetingsPaged(ownerId, search, safePage, safeLimit);
+        var paged = summaryDao.findMeetingsPaged(ownerId, search, status, safePage, safeLimit);
         var stats = summaryDao.getOwnerStats(ownerId);
         int totalPages = Math.max(1, (int) Math.ceil((double) paged.totalCount() / safeLimit));
         return new PagedMeetingsResponse(paged.items(), new PaginationDto(safePage, safeLimit, paged.totalCount(), totalPages), stats);

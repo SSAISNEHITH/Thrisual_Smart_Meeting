@@ -207,4 +207,39 @@ class AiServicesContractTest {
         assertEquals(500L, result.diarization().segments().get(0).startMs());
         assertEquals(4500L, result.diarization().segments().get(0).endMs());
     }
+
+    @Test
+    void retriesTransient429AndSucceedsWithBoundedBackoff() {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/v1beta/models/gemini-3.1-flash-lite:generateContent", exchange -> {
+            int attempt = calls.incrementAndGet();
+            if (attempt == 1) {
+                byte[] err = "{\"error\":{\"message\":\"Rate limit exceeded\"}}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.getResponseHeaders().add("Retry-After", "0");
+                exchange.sendResponseHeaders(429, err.length);
+                try (OutputStream os = exchange.getResponseBody()) { os.write(err); }
+                return;
+            }
+            String json = """
+                    {"candidates":[{"content":{"parts":[{"text":"{\\"detectedLanguage\\":\\"en\\",\\"segments\\":[{\\"speakerLabel\\":\\"Speaker 1\\",\\"startSeconds\\":0,\\"endSeconds\\":2,\\"text\\":\\"Hello MeetScribe.\\"}]}"}]}}]}
+                    """;
+            byte[] body = json.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) { os.write(body); }
+        });
+
+        props.getAi().getGemini().setApiKey("test-gemini-not-real");
+        props.getAi().getGemini().setBaseUrl(baseUrl);
+        props.getAi().getGemini().setModel("gemini-3.1-flash-lite");
+
+        SpeechToTextService stt = new SpeechToTextService(
+                props, new AiCapabilitiesService(props), new SpeakerIdentificationService(), httpClient, mapper);
+        var result = stt.transcribe(new byte[128], "audio/wav", "test.wav", null, null);
+
+        assertEquals(2, calls.get());
+        assertEquals("gemini", result.provider());
+        assertEquals("Hello MeetScribe.", result.diarization().segments().get(0).text());
+    }
 }

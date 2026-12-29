@@ -14,8 +14,8 @@
     <groupId>com.example</groupId>
     <artifactId>meeting-minutes</artifactId>
     <version>1.0.0</version>
-    <name>MeetingMinutes</name>
-    <description>AI Meeting Transcription, Translation and Minutes Generator (Java Spring Boot + MySQL + Vanilla JS)</description>
+    <name>MeetScribe</name>
+    <description>MeetScribe — AI-Powered Meeting Intelligence Platform. Listen. Understand. Document. (Java Spring Boot + MySQL + Vanilla JS)</description>
 
     <properties>
         <java.version>21</java.version>

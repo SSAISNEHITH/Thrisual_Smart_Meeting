@@ -210,10 +210,10 @@
       const sidebar = el('aside', { class: 'sidebar', id: 'sidebar' },
         el('div', { class: 'sidebar-brand' },
           el('a', { href: '/dashboard.html' },
-            el('img', { src: '/images/logo.svg', alt: '' }),
+            el('img', { src: '/images/logo.svg', alt: 'MeetScribe logo' }),
             el('div', {},
-              el('div', { class: 'brand-name', text: 'MeetingMinutes' }),
-              el('div', { class: 'brand-sub', text: 'Local Workspace' })
+              el('div', { class: 'brand-name', text: 'MeetScribe' }),
+              el('div', { class: 'brand-sub', text: 'Listen. Understand. Document.' })
             )
           )
         ),
@@ -249,13 +249,23 @@
 
       const topbar = el('header', { class: 'mobile-topbar' },
         el('div', { style: 'display:flex;align-items:center;gap:8px;' },
-          el('img', { src: '/images/logo.svg', alt: '', style: 'width:26px;height:26px;' }),
-          el('strong', { text: 'MeetingMinutes' })
+          el('img', { src: '/images/logo.svg', alt: 'MeetScribe logo', style: 'width:26px;height:26px;' }),
+          el('strong', { text: 'MeetScribe' })
         ),
         menuBtn
       );
 
       mount.prepend(topbar, backdrop, sidebar);
+
+      const mainEl = mount.querySelector('main.main-content');
+      if (mainEl && !mainEl.querySelector('.app-footer')) {
+        mainEl.appendChild(
+          el('footer', { class: 'app-footer' },
+            el('strong', { text: 'MeetScribe' }),
+            document.createTextNode(' — AI-Powered Meeting Intelligence Platform · Listen. Understand. Document.')
+          )
+        );
+      }
     }
 
     return status.user;

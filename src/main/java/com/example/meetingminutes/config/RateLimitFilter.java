@@ -49,7 +49,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             bucketName = "upload";
             maxRequests = limits.getUploadPer15Min();
             windowMs = 15 * 60_000L;
-        } else if (uri.endsWith("/generate") && "POST".equals(method)) {
+        } else if ("POST".equals(method) && (uri.endsWith("/generate") || uri.endsWith("/pipeline/run"))) {
             bucketName = "ai";
             maxRequests = limits.getAiPer15Min();
             windowMs = 15 * 60_000L;

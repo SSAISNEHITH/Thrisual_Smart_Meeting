@@ -22,7 +22,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -52,6 +54,19 @@ public class TranslationService {
     private final TranscriptSegmentRepository segmentRepo;
     private final TranslationRepository translationRepo;
     private final TranslationSegmentRepository translationSegmentRepo;
+    private final TransactionTemplate txTemplate;
+
+    private record SegmentSnapshot(String id, String text) {}
+
+    private record TranslationInputSnapshot(
+            String transcriptId,
+            String detectedLanguage,
+            List<SegmentSnapshot> toTranslate,
+            String existingId,
+            String existingProvider,
+            String existingModel,
+            int preservedManualCount
+    ) {}
 
     public TranslationService(
             AppProperties properties,
@@ -63,7 +78,8 @@ public class TranslationService {
             TranscriptRepository transcriptRepo,
             TranscriptSegmentRepository segmentRepo,
             TranslationRepository translationRepo,
-            TranslationSegmentRepository translationSegmentRepo
+            TranslationSegmentRepository translationSegmentRepo,
+            PlatformTransactionManager transactionManager
     ) {
         this.properties = properties;
         this.capabilities = capabilities;
@@ -75,6 +91,7 @@ public class TranslationService {
         this.segmentRepo = segmentRepo;
         this.translationRepo = translationRepo;
         this.translationSegmentRepo = translationSegmentRepo;
+        this.txTemplate = new TransactionTemplate(transactionManager);
     }
 
     @Transactional(readOnly = true)
@@ -147,34 +164,45 @@ public class TranslationService {
             );
         }
 
-        // Load snapshot outside long HTTP call
-        requireMeeting(meetingId, ownerId);
-        TranscriptEntity tx = transcriptRepo.findByMeetingId(meetingId)
-                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "TRANSCRIPT_REQUIRED",
-                        "Generate or add a transcript before translating."));
-        List<TranscriptSegmentEntity> active = segmentRepo
-                .findByTranscriptIdAndDeletedFalseOrderByStartMsAscSegmentIndexAscCreatedAtAsc(tx.getId());
-        if (active.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_TRANSCRIPT", "Transcript has no active segments to translate.");
-        }
-
-        TranslationEntity existing = translationRepo.findByTranscriptIdAndTargetLanguage(tx.getId(), lang).orElse(null);
-        Set<String> manualIds = new HashSet<>();
-        if (existing != null && !overwriteManual) {
-            for (TranslationSegmentEntity tse : translationSegmentRepo.findByTranslationId(existing.getId())) {
-                if (tse.isManuallyEdited()) manualIds.add(tse.getTranscriptSegment().getId());
+        // Load snapshot inside a clean read transaction before long external HTTP call
+        TranslationInputSnapshot snap = txTemplate.execute(status -> {
+            requireMeeting(meetingId, ownerId);
+            TranscriptEntity tx = transcriptRepo.findByMeetingId(meetingId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "TRANSCRIPT_REQUIRED",
+                            "Generate or add a transcript before translating."));
+            List<TranscriptSegmentEntity> active = segmentRepo
+                    .findByTranscriptIdAndDeletedFalseOrderByStartMsAscSegmentIndexAscCreatedAtAsc(tx.getId());
+            if (active.isEmpty()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_TRANSCRIPT", "Transcript has no active segments to translate.");
             }
-        }
 
-        List<TranscriptSegmentEntity> toTranslate = active.stream()
-                .filter(s -> !manualIds.contains(s.getId()))
-                .toList();
+            TranslationEntity existing = translationRepo.findByTranscriptIdAndTargetLanguage(tx.getId(), lang).orElse(null);
+            Set<String> manualIds = new HashSet<>();
+            if (existing != null && !overwriteManual) {
+                for (TranslationSegmentEntity tse : translationSegmentRepo.findByTranslationId(existing.getId())) {
+                    if (tse.isManuallyEdited()) manualIds.add(tse.getTranscriptSegment().getId());
+                }
+            }
 
-        if (toTranslate.isEmpty() && existing != null) {
+            List<SegmentSnapshot> toTranslate = active.stream()
+                    .filter(s -> !manualIds.contains(s.getId()))
+                    .map(s -> new SegmentSnapshot(s.getId(), s.getText()))
+                    .toList();
+
+            return new TranslationInputSnapshot(
+                    tx.getId(), tx.getDetectedLanguage(), toTranslate,
+                    existing != null ? existing.getId() : null,
+                    existing != null ? existing.getProvider() : null,
+                    existing != null ? existing.getModel() : null,
+                    manualIds.size()
+            );
+        });
+
+        if (snap.toTranslate().isEmpty() && snap.existingId() != null) {
             return new GenerateTranslationResponse(
-                    existing.getId(), lang, tx.getDetectedLanguage(), existing.getProvider(),
-                    existing.getModel(), "skipped", "All segments already have manual translations.",
-                    0, 0, manualIds.size()
+                    snap.existingId(), lang, snap.detectedLanguage(), snap.existingProvider(),
+                    snap.existingModel(), "skipped", "All segments already have manual translations.",
+                    0, 0, snap.preservedManualCount()
             );
         }
 
@@ -184,9 +212,9 @@ public class TranslationService {
         int failedTotal = 0;
         int uncertainTotal = 0;
 
-        for (int i = 0; i < toTranslate.size(); i += BATCH_SIZE) {
-            List<TranscriptSegmentEntity> batch = toTranslate.subList(i, Math.min(i + BATCH_SIZE, toTranslate.size()));
-            List<ReconciledSegment> batchResults = translateBatch(provider, batch, tx.getDetectedLanguage(), lang);
+        for (int i = 0; i < snap.toTranslate().size(); i += BATCH_SIZE) {
+            List<SegmentSnapshot> batch = snap.toTranslate().subList(i, Math.min(i + BATCH_SIZE, snap.toTranslate().size()));
+            List<ReconciledSegment> batchResults = translateBatch(provider, batch, snap.detectedLanguage(), lang);
             for (ReconciledSegment r : batchResults) {
                 if (r.status() == TranslationSegmentStatus.failed) failedTotal++;
                 if (r.status() == TranslationSegmentStatus.uncertain) uncertainTotal++;
@@ -200,12 +228,13 @@ public class TranslationService {
         String warningNote = warnings.isEmpty() ? null : String.join(" ", warnings);
         TranslationStatus overallStatus = failedTotal > 0 ? TranslationStatus.partial : TranslationStatus.completed;
 
-        return persistTranslation(tx.getId(), lang, tx.getDetectedLanguage(), provider, modelName,
-                overallStatus, warningNote, merged, manualIds.size());
+        // Explicit TransactionTemplate avoids Spring @Transactional self-invocation bypass
+        return txTemplate.execute(status -> persistTranslation(
+                snap.transcriptId(), lang, snap.detectedLanguage(), provider, modelName,
+                overallStatus, warningNote, merged, snap.preservedManualCount()));
     }
 
-    @Transactional
-    protected GenerateTranslationResponse persistTranslation(
+    GenerateTranslationResponse persistTranslation(
             String transcriptId, String targetLanguage, String sourceLanguage,
             String provider, String model, TranslationStatus status, String warningNote,
             List<ReconciledSegment> results, int preservedManualCount
@@ -360,7 +389,12 @@ public class TranslationService {
                 Map<String, Object> body = Map.of(
                         "systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))),
                         "contents", List.of(Map.of("parts", List.of(Map.of("text", userContent)))),
-                        "generationConfig", Map.of("temperature", 0.1, "responseMimeType", "application/json")
+                        "generationConfig", Map.of(
+                                "temperature", 0.1,
+                                "responseMimeType", "application/json",
+                                "maxOutputTokens", 8192,
+                                "thinkingConfig", Map.of("thinkingBudget", 0)
+                        )
                 );
                 String url = stripSlash(cfg.getBaseUrl()) + "/v1beta/models/"
                         + URLEncoder.encode(cfg.getModel(), StandardCharsets.UTF_8) + ":generateContent";
@@ -425,7 +459,7 @@ public class TranslationService {
     }
 
     private List<ReconciledSegment> translateBatch(
-            String provider, List<TranscriptSegmentEntity> batch, String sourceLanguage, String targetLanguage
+            String provider, List<SegmentSnapshot> batch, String sourceLanguage, String targetLanguage
     ) {
         String system = String.join("\n",
                 "You are a faithful translator for meeting transcripts.",
@@ -439,7 +473,7 @@ public class TranslationService {
         );
         try {
             List<Map<String, String>> segList = batch.stream()
-                    .map(s -> Map.of("id", s.getId(), "text", s.getText()))
+                    .map(s -> Map.of("id", s.id(), "text", s.text()))
                     .toList();
             String user = objectMapper.writeValueAsString(Map.of(
                     "sourceLanguage", sourceLanguage != null ? sourceLanguage : "auto-detect",
@@ -459,17 +493,17 @@ public class TranslationService {
             }
 
             List<ReconciledSegment> results = new ArrayList<>(batch.size());
-            for (TranscriptSegmentEntity seg : batch) {
-                JsonNode match = byId.get(seg.getId());
+            for (SegmentSnapshot seg : batch) {
+                JsonNode match = byId.get(seg.id());
                 String trText = match != null ? match.path("translatedText").asText("").trim() : "";
                 if (match == null || trText.isEmpty()) {
-                    results.add(new ReconciledSegment(seg.getId(), "", TranslationSegmentStatus.failed,
+                    results.add(new ReconciledSegment(seg.id(), "", TranslationSegmentStatus.failed,
                             "Provider did not return a translation for this segment. Please retry or edit manually."));
                 } else if (match.path("uncertain").asBoolean(false)) {
                     String note = match.path("note").isTextual() ? match.path("note").asText() : "Marked uncertain; please review.";
-                    results.add(new ReconciledSegment(seg.getId(), trText, TranslationSegmentStatus.uncertain, note));
+                    results.add(new ReconciledSegment(seg.id(), trText, TranslationSegmentStatus.uncertain, note));
                 } else {
-                    results.add(new ReconciledSegment(seg.getId(), trText, TranslationSegmentStatus.translated, null));
+                    results.add(new ReconciledSegment(seg.id(), trText, TranslationSegmentStatus.translated, null));
                 }
             }
             return results;

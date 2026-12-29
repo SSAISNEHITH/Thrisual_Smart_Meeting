@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Meeting Setup &amp; Recording — MeetingMinutes</title>
+  <title>Meeting Setup &amp; Recording — MeetScribe</title>
   <link rel="icon" type="image/svg+xml" href="/images/logo.svg" />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
@@ -65,10 +65,34 @@
       </section>
 
       <div id="audio-section" class="hidden">
+        <section class="card">
+          <div class="card-header-row" style="margin-bottom:10px;">
+            <div>
+              <h2 class="card-title">One-Click Generation Settings</h2>
+              <p class="muted" style="margin:0;">Choose options once — stopping a recording or submitting audio generates Transcript, Translation, and draft Meeting Minutes together.</p>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field" style="margin-bottom:0;">
+              <label for="tx-language-hint">Spoken Language (Optional)</label>
+              <select id="tx-language-hint" aria-label="Optional spoken language hint"></select>
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label for="pipeline-target-lang">Target Translation Language</label>
+              <select id="pipeline-target-lang" aria-label="Target translation language"></select>
+            </div>
+          </div>
+          <p class="field-hint" style="margin:8px 0 0;">Runs real configured AI services sequentially (no fabricated output). Draft minutes require your review &amp; confirmation before official download.</p>
+        </section>
+
         <div class="grid-2">
           <section class="card">
             <h2 class="card-title">Record Audio</h2>
             <p class="card-desc">Uses your browser's MediaRecorder API directly over microphone permission.</p>
+
+            <div class="consent-notice" role="note">
+              <strong>Recording Consent Notice:</strong> Microphone access starts only after you click <em>Start Recording</em>. Confirm all participants have been informed and consent before recording or sending audio to the configured AI provider.
+            </div>
 
             <div class="recorder-box">
               <div class="recorder-status-row">
@@ -83,7 +107,8 @@
                 <button type="button" id="rec-start-btn" class="btn btn-danger">Start Recording</button>
                 <button type="button" id="rec-pause-btn" class="btn btn-secondary hidden">Pause</button>
                 <button type="button" id="rec-resume-btn" class="btn btn-primary hidden">Resume</button>
-                <button type="button" id="rec-stop-btn" class="btn btn-secondary hidden">Stop Recording</button>
+                <button type="button" id="rec-stop-run-btn" class="btn btn-primary hidden">Stop &amp; Generate All</button>
+                <button type="button" id="rec-stop-btn" class="btn btn-secondary hidden">Stop &amp; Preview</button>
               </div>
 
               <div id="rec-error" class="alert alert-danger mt-12 hidden" role="alert"></div>
@@ -93,7 +118,8 @@
                 <div id="rec-compression-info" class="muted" style="font-size:12px;margin-bottom:8px;"></div>
                 <audio id="rec-preview-audio" controls></audio>
                 <div class="btn-row mt-12">
-                  <button type="button" id="rec-upload-btn" class="btn btn-primary btn-sm">Save Recording to Meeting</button>
+                  <button type="button" id="rec-save-run-btn" class="btn btn-primary btn-sm">Save &amp; Generate Everything</button>
+                  <button type="button" id="rec-upload-btn" class="btn btn-secondary btn-sm">Save Audio Only</button>
                   <button type="button" id="rec-discard-btn" class="btn btn-danger-outline btn-sm">Discard</button>
                 </div>
               </div>
@@ -116,12 +142,67 @@
                 <span class="field-hint">Shrinks large WAV/FLAC recordings before upload. If the original file is already smaller (e.g. MP3/Opus), it is kept automatically.</span>
               </div>
               <p class="muted" style="margin:0 0 12px;">Supported: WAV, MP3, WebM, OGG, Opus, M4A, MP4, AAC, FLAC.</p>
-              <button type="button" id="upload-file-btn" class="btn btn-secondary">Upload Selected File</button>
+              <div class="btn-row" style="justify-content:center;">
+                <button type="button" id="upload-run-btn" class="btn btn-primary">Upload &amp; Generate Everything</button>
+                <button type="button" id="upload-file-btn" class="btn btn-secondary">Upload Audio Only</button>
+              </div>
               <div id="upload-compression-status" class="muted mt-12 hidden"></div>
             </div>
             <div id="upload-error" class="alert alert-danger mt-12 hidden" role="alert"></div>
           </section>
         </div>
+
+        <section id="pipeline-results-panel" class="card hidden" aria-live="polite">
+          <div class="card-header-row">
+            <div>
+              <h2 class="card-title">Generation Progress &amp; Downloads</h2>
+              <p class="muted" id="pipeline-subtitle" style="margin:0;">Live status from the server for transcription, translation, and meeting minutes.</p>
+            </div>
+            <div class="btn-row">
+              <span id="pipeline-elapsed" class="muted" style="font-family:var(--mono);font-size:12.5px;"></span>
+              <span id="pipeline-stage-badge"></span>
+            </div>
+          </div>
+
+          <div id="pipeline-stage-alert"></div>
+          <div id="pipeline-summary-chips" class="speaker-chips"></div>
+
+          <div id="pipeline-downloads-box" class="hidden mt-12">
+            <div class="grid-2" style="gap:14px;">
+              <div class="export-card" style="padding:14px;">
+                <strong style="font-size:14px;">Download Transcript</strong>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <select id="pipeline-tx-content" style="width:auto;min-width:150px;" aria-label="Transcript export content">
+                    <option value="original">Original only</option>
+                    <option value="translation">Translation only</option>
+                    <option value="both" selected>Original + Translation</option>
+                  </select>
+                  <select id="pipeline-tx-lang" class="hidden" style="width:auto;min-width:140px;" aria-label="Transcript translation language"></select>
+                </div>
+                <div class="btn-row">
+                  <button type="button" id="dl-tx-pdf-btn" class="btn btn-primary btn-sm">Transcript PDF</button>
+                  <button type="button" id="dl-tx-docx-btn" class="btn btn-secondary btn-sm">Transcript DOCX</button>
+                </div>
+              </div>
+
+              <div class="export-card" style="padding:14px;">
+                <strong style="font-size:14px;">Download Meeting Minutes (MoM)</strong>
+                <p id="pipeline-min-note" class="muted" style="margin:0;font-size:12.5px;"></p>
+                <div class="btn-row">
+                  <button type="button" id="dl-min-pdf-btn" class="btn btn-primary btn-sm">Minutes PDF</button>
+                  <button type="button" id="dl-min-docx-btn" class="btn btn-secondary btn-sm">Minutes DOCX</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="btn-row mt-16">
+            <a id="pipeline-link-tx" href="/transcript.html" class="btn btn-secondary btn-sm">Review / Edit Transcript</a>
+            <a id="pipeline-link-tr" href="/translation.html" class="btn btn-secondary btn-sm">Review / Edit Translation</a>
+            <a id="pipeline-link-min" href="/minutes.html" class="btn btn-secondary btn-sm">Review / Edit Minutes</a>
+            <a id="pipeline-link-export" href="/export.html" class="btn btn-secondary btn-sm">Full Export Options</a>
+          </div>
+        </section>
 
         <section class="card">
           <div class="card-header-row">
@@ -130,8 +211,8 @@
               <p class="muted" style="margin:0;">Stored privately on the server and streamed only to your authenticated session.</p>
             </div>
             <div class="btn-row">
-              <select id="tx-language-hint" style="width:auto;min-width:190px;" aria-label="Optional spoken language hint"></select>
-              <button type="button" id="start-transcribe-btn" class="btn btn-primary">Generate Transcript</button>
+              <button type="button" id="start-pipeline-btn" class="btn btn-primary">Generate All</button>
+              <button type="button" id="start-transcribe-btn" class="btn btn-secondary">Transcript Only</button>
               <a id="goto-transcript-link" href="/transcript.html" class="btn btn-secondary">Open Transcript Review</a>
             </div>
           </div>

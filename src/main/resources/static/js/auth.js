@@ -34,7 +34,7 @@
     if (!status.hasUsers) {
       mode = 'register';
       heading.textContent = 'Create Owner Account';
-      subtitle.textContent = 'Set up the administrator account for your private MeetingMinutes workspace.';
+      subtitle.textContent = 'Set up the administrator account for your private MeetScribe workspace.';
       nameField.classList.remove('hidden');
       nameInput.required = true;
       passwordHint.classList.remove('hidden');

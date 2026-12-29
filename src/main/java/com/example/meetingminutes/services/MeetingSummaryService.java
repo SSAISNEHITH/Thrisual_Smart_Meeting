@@ -22,7 +22,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,6 +46,17 @@ public class MeetingSummaryService {
     private final TranscriptSegmentRepository segmentRepo;
     private final MeetingMinutesRepository minutesRepo;
     private final ActionItemRepository actionItemRepo;
+    private final TransactionTemplate txTemplate;
+
+    private record MinutesInputSnapshot(
+            String title,
+            String meetingDate,
+            List<String> participants,
+            String originalLanguage,
+            Double durationSeconds,
+            String transcriptId,
+            String transcriptText
+    ) {}
 
     public MeetingSummaryService(
             AiCapabilitiesService capabilities,
@@ -55,7 +67,8 @@ public class MeetingSummaryService {
             TranscriptRepository transcriptRepo,
             TranscriptSegmentRepository segmentRepo,
             MeetingMinutesRepository minutesRepo,
-            ActionItemRepository actionItemRepo
+            ActionItemRepository actionItemRepo,
+            PlatformTransactionManager transactionManager
     ) {
         this.capabilities = capabilities;
         this.llmTransport = llmTransport;
@@ -66,6 +79,7 @@ public class MeetingSummaryService {
         this.segmentRepo = segmentRepo;
         this.minutesRepo = minutesRepo;
         this.actionItemRepo = actionItemRepo;
+        this.txTemplate = new TransactionTemplate(transactionManager);
     }
 
     public void generateAndPersist(String meetingId, String ownerId, boolean forceOverwrite) {
@@ -76,25 +90,45 @@ public class MeetingSummaryService {
             );
         }
 
-        MeetingEntity meeting = meetingRepo.findByIdAndOwnerId(meetingId, ownerId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEETING_NOT_FOUND", "Meeting not found."));
-        TranscriptEntity tx = transcriptRepo.findByMeetingId(meetingId)
-                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "TRANSCRIPT_REQUIRED",
-                        "Generate or enter a transcript before generating meeting minutes."));
-        List<TranscriptSegmentEntity> segs = segmentRepo
-                .findByTranscriptIdAndDeletedFalseOrderByStartMsAscSegmentIndexAscCreatedAtAsc(tx.getId());
-        if (segs.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_TRANSCRIPT", "Transcript has no active segments to analyze.");
-        }
+        // Read all lazy entities (including segment speaker display names) inside a real DB transaction
+        // so background pipeline threads never hit LazyInitializationException outside OSIV.
+        MinutesInputSnapshot snap = txTemplate.execute(status -> {
+            MeetingEntity meeting = meetingRepo.findByIdAndOwnerId(meetingId, ownerId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEETING_NOT_FOUND", "Meeting not found."));
+            TranscriptEntity tx = transcriptRepo.findByMeetingId(meetingId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "TRANSCRIPT_REQUIRED",
+                            "Generate or enter a transcript before generating meeting minutes."));
+            List<TranscriptSegmentEntity> segs = segmentRepo
+                    .findByTranscriptIdAndDeletedFalseOrderByStartMsAscSegmentIndexAscCreatedAtAsc(tx.getId());
+            if (segs.isEmpty()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_TRANSCRIPT", "Transcript has no active segments to analyze.");
+            }
 
-        MeetingMinutesEntity existing = minutesRepo.findByMeetingId(meetingId).orElse(null);
-        if (existing != null && existing.isManuallyEdited() && !forceOverwrite) {
-            throw new ApiException(HttpStatus.CONFLICT, "MANUAL_EDITS_EXIST",
-                    "These meeting minutes contain manual edits. Confirm overwrite before regenerating from the transcript.");
-        }
+            MeetingMinutesEntity existing = minutesRepo.findByMeetingId(meetingId).orElse(null);
+            if (existing != null && existing.isManuallyEdited() && !forceOverwrite) {
+                throw new ApiException(HttpStatus.CONFLICT, "MANUAL_EDITS_EXIST",
+                        "These meeting minutes contain manual edits. Confirm overwrite before regenerating from the transcript.");
+            }
 
-        List<String> participants = participantRepo.findByMeetingIdOrderByCreatedAtAscIdAsc(meetingId).stream()
-                .map(ParticipantEntity::getName).toList();
+            List<String> participants = participantRepo.findByMeetingIdOrderByCreatedAtAscIdAsc(meetingId).stream()
+                    .map(ParticipantEntity::getName).toList();
+
+            StringBuilder transcriptText = new StringBuilder();
+            for (TranscriptSegmentEntity s : segs) {
+                String spk = s.getSpeaker() != null ? s.getSpeaker().getDisplayName() : "Unattributed Speaker";
+                transcriptText.append('[')
+                        .append(TimeFormatUtil.formatMs(s.getStartMs()))
+                        .append(" | ").append(s.getStartMs()).append("ms] ")
+                        .append(spk).append(": ").append(s.getText()).append('\n');
+            }
+
+            String origLang = meeting.getOriginalLanguage() != null ? meeting.getOriginalLanguage() : tx.getDetectedLanguage();
+            Double duration = meeting.getDurationSeconds() != null ? meeting.getDurationSeconds() : tx.getDurationSeconds();
+            return new MinutesInputSnapshot(
+                    meeting.getTitle(), meeting.getMeetingDate(), participants,
+                    origLang, duration, tx.getId(), transcriptText.toString()
+            );
+        });
 
         String system = String.join("\n",
                 "You are an objective meeting minutes analyst.",
@@ -109,32 +143,22 @@ public class MeetingSummaryService {
                 "{\"summary\":\"...\",\"discussionPoints\":[{\"topic\":\"...\",\"detail\":\"...\",\"evidenceQuote\":\"...\",\"sourceTimestampMs\":0}],\"decisions\":[{\"decision\":\"...\",\"evidenceQuote\":\"...\",\"sourceTimestampMs\":0,\"certainty\":\"explicit\"}],\"actionItems\":[{\"description\":\"...\",\"responsiblePerson\":null,\"deadline\":null,\"evidenceQuote\":\"...\",\"sourceTimestampMs\":0}],\"additionalNotes\":[{\"note\":\"...\",\"category\":\"open_question\",\"evidenceQuote\":null}]}"
         );
 
-        StringBuilder transcriptText = new StringBuilder();
-        for (TranscriptSegmentEntity s : segs) {
-            String spk = s.getSpeaker() != null ? s.getSpeaker().getDisplayName() : "Unattributed Speaker";
-            transcriptText.append('[')
-                    .append(TimeFormatUtil.formatMs(s.getStartMs()))
-                    .append(" | ").append(s.getStartMs()).append("ms] ")
-                    .append(spk).append(": ").append(s.getText()).append('\n');
-        }
-
-        String origLang = meeting.getOriginalLanguage() != null ? meeting.getOriginalLanguage() : tx.getDetectedLanguage();
-        String user = "Meeting Title: " + meeting.getTitle() + "\n"
-                + "Meeting Date: " + meeting.getMeetingDate() + "\n"
+        String user = "Meeting Title: " + snap.title() + "\n"
+                + "Meeting Date: " + snap.meetingDate() + "\n"
                 + "Participants listed by user (do NOT assume speakers unless transcript confirms): "
-                + (participants.isEmpty() ? "Not specified" : String.join(", ", participants)) + "\n"
-                + "Original Language: " + (origLang != null ? origLang : "Not specified") + "\n\n"
-                + "TRANSCRIPT:\n" + transcriptText;
+                + (snap.participants().isEmpty() ? "Not specified" : String.join(", ", snap.participants())) + "\n"
+                + "Original Language: " + (snap.originalLanguage() != null ? snap.originalLanguage() : "Not specified") + "\n\n"
+                + "TRANSCRIPT:\n" + snap.transcriptText();
 
         JsonNode json = llmTransport.invokeLlmJson(provider, system, user);
         String model = llmTransport.resolveModelName(provider);
-        Double duration = meeting.getDurationSeconds() != null ? meeting.getDurationSeconds() : tx.getDurationSeconds();
 
-        saveGenerated(meetingId, tx.getId(), provider, model, origLang, duration, json);
+        // Explicit TransactionTemplate avoids Spring @Transactional self-invocation bypass
+        txTemplate.executeWithoutResult(status -> saveGenerated(
+                meetingId, snap.transcriptId(), provider, model, snap.originalLanguage(), snap.durationSeconds(), json));
     }
 
-    @Transactional
-    protected void saveGenerated(
+    void saveGenerated(
             String meetingId, String transcriptId, String provider, String model,
             String originalLanguage, Double durationSeconds, JsonNode json
     ) {
@@ -201,11 +225,13 @@ public class MeetingSummaryService {
             entity.setApprovedBy(null);
             entity.setUpdatedAt(now);
             minutesRepo.save(entity);
+            minutesRepo.flush();
         } catch (Exception e) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "SERIALIZATION_ERROR", "Failed to save generated minutes.");
         }
 
         actionItemRepo.deleteByMinutesId(entity.getId());
+        actionItemRepo.flush();
         int idx = 0;
         for (JsonNode a : json.path("actionItems")) {
             String desc = SecuritySanitizer.sanitizeMultiLine(a.path("description").asText(""));

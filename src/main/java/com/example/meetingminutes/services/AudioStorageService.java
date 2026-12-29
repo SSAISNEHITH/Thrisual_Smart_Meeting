@@ -14,6 +14,8 @@ import com.example.meetingminutes.repository.ProcessingJobRepository;
 import com.example.meetingminutes.repository.TranscriptRepository;
 import com.example.meetingminutes.util.AudioMagicBytes;
 import com.example.meetingminutes.util.SecuritySanitizer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -42,6 +44,8 @@ import java.util.stream.Stream;
  */
 @Service
 public class AudioStorageService {
+
+    private static final Logger log = LoggerFactory.getLogger(AudioStorageService.class);
 
     private final Path baseDir;
     private final AppProperties properties;
@@ -229,7 +233,13 @@ public class AudioStorageService {
                 while (remaining > 0) {
                     int read = in.read(buf, 0, (int) Math.min(buf.length, remaining));
                     if (read == -1) break;
-                    out.write(buf, 0, read);
+                    try {
+                        out.write(buf, 0, read);
+                    } catch (IOException clientAbort) {
+                        // Browser commonly cancels HTTP Range streams when seeking or refreshing tabs
+                        log.debug("Audio stream closed early by client: {}", clientAbort.getMessage());
+                        return;
+                    }
                     remaining -= read;
                 }
             }

@@ -11,4 +11,5 @@ public interface TranslationSegmentRepository extends JpaRepository<TranslationS
     List<TranslationSegmentEntity> findByTranslationId(String translationId);
     Optional<TranslationSegmentEntity> findByTranslationIdAndTranscriptSegmentId(String translationId, String segmentId);
     long countByTranslationIdAndStatus(String translationId, TranslationSegmentStatus status);
+    void deleteByTranslationId(String translationId);
 }

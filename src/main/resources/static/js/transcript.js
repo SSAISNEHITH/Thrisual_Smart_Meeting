@@ -234,10 +234,12 @@
     if (!statusResp || !statusResp.job) return;
     const j = statusResp.job;
     if (j.status === 'queued' || j.status === 'processing') {
+      const startedTs = j.startedAt || j.createdAt;
+      const elapsedSec = startedTs ? Math.max(0, Math.floor((Date.now() - Date.parse(startedTs)) / 1000)) : 0;
       statusBanner.appendChild(UI.el('div', { class: 'alert alert-info', role: 'status' },
         UI.el('div', { style: 'display:flex;align-items:center;gap:8px;' },
           UI.el('span', { class: 'spinner' }),
-          UI.el('strong', { text: `Transcribing via ${j.provider}…` })
+          UI.el('strong', { text: `Transcribing via ${j.provider}… (${elapsedSec}s elapsed)` })
         ),
         UI.el('span', { text: `Current stage: ${j.progressStage.replace(/_/g, ' ')}` })
       ));
@@ -253,7 +255,7 @@
               await loadTranscript();
             }
           } catch { stopPolling(); genBtn.disabled = false; }
-        }, 2500);
+        }, 1000);
       }
     } else if (j.status === 'failed') {
       statusBanner.appendChild(UI.el('div', { class: 'alert alert-danger', role: 'alert' },

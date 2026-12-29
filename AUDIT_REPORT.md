@@ -1,4 +1,6 @@
-# Final Project Audit Report — MeetingMinutes (Java Full Stack)
+# Final Project Audit Report — MeetScribe (Java Full Stack)
+
+> Formerly titled *MeetingMinutes* in initial documentation. Technical package (`com.example.meetingminutes`), database (`meeting_minutes`), and API routes remain preserved for full backward compatibility.
 
 **Date:** 2026-12-28  
 **Project Directory:** `c:\ICCLASS_II\MyNeeds\Meeting_Transcript`  

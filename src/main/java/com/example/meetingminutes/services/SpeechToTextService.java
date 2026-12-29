@@ -384,9 +384,16 @@ public class SpeechToTextService {
                     "Return ONLY JSON: {\"detectedLanguage\":\"en\",\"languageConfidence\":0.9,\"durationSeconds\":null,\"diarizationCertainty\":\"uncertain\",\"diarizationNote\":\"...\",\"segments\":[{\"speakerLabel\":\"Speaker 1\",\"startSeconds\":0,\"endSeconds\":4.2,\"text\":\"...\"}]}"
             );
 
+            Map<String, Object> generationConfig = new LinkedHashMap<>();
+            generationConfig.put("temperature", 0.1);
+            generationConfig.put("responseMimeType", "application/json");
+            generationConfig.put("maxOutputTokens", 8192);
+            // Disable hidden reasoning tokens for faster verbatim transcription on Gemini 3.x/2.5 Flash models
+            generationConfig.put("thinkingConfig", Map.of("thinkingBudget", 0));
+
             Map<String, Object> body = Map.of(
                     "contents", List.of(Map.of("parts", List.of(audioPart, Map.of("text", prompt)))),
-                    "generationConfig", Map.of("temperature", 0.1, "responseMimeType", "application/json")
+                    "generationConfig", generationConfig
             );
 
             HttpRequest req = HttpRequest.newBuilder()
@@ -403,6 +410,12 @@ public class SpeechToTextService {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_EMPTY_RESPONSE", "Gemini returned an empty transcription response.");
             }
             JsonNode parsed = extractJson(text);
+            if (parsed == null || parsed.isNull()) {
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_EMPTY_RESPONSE", "Gemini returned null transcription JSON.");
+            }
+            if (parsed.isArray() && parsed.size() == 1) {
+                parsed = parsed.get(0);
+            }
 
             List<RawSegment> raw = new ArrayList<>();
             for (JsonNode s : parsed.path("segments")) {
@@ -510,27 +523,54 @@ public class SpeechToTextService {
         }
     }
 
+    private static final int MAX_TRANSIENT_RETRIES = 2;
+
     JsonNode executeJson(HttpRequest request, String providerLabel) {
-        try {
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PROVIDER_ERROR",
-                        formatSafeError(providerLabel, response.statusCode(), response.body()));
+        for (int attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt++) {
+            try {
+                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                int status = response.statusCode();
+                if ((status == 429 || status == 503) && attempt < MAX_TRANSIENT_RETRIES) {
+                    long delayMs = computeRetryDelayMs(response, attempt);
+                    Thread.sleep(delayMs);
+                    continue;
+                }
+                if (status < 200 || status >= 300) {
+                    throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PROVIDER_ERROR",
+                            formatSafeError(providerLabel, status, response.body()));
+                }
+                return objectMapper.readTree(response.body());
+            } catch (ApiException e) {
+                throw e;
+            } catch (HttpTimeoutException e) {
+                throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "AI_PROVIDER_TIMEOUT",
+                        providerLabel + " request timed out. Please retry or check file size.");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "AI_REQUEST_INTERRUPTED",
+                        providerLabel + " request was interrupted.");
+            } catch (Exception e) {
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PROVIDER_NETWORK_ERROR",
+                        "Failed to communicate with " + providerLabel + ". Check server network access and configuration.");
             }
-            return objectMapper.readTree(response.body());
-        } catch (ApiException e) {
-            throw e;
-        } catch (HttpTimeoutException e) {
-            throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "AI_PROVIDER_TIMEOUT",
-                    providerLabel + " request timed out. Please retry or check file size.");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "AI_REQUEST_INTERRUPTED",
-                    providerLabel + " request was interrupted.");
-        } catch (Exception e) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PROVIDER_NETWORK_ERROR",
-                    "Failed to communicate with " + providerLabel + ". Check server network access and configuration.");
         }
+        throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PROVIDER_ERROR",
+                providerLabel + " remained unavailable after retrying.");
+    }
+
+    private static long computeRetryDelayMs(HttpResponse<String> response, int attempt) {
+        String retryAfter = response.headers().firstValue("retry-after").orElse(null);
+        if (retryAfter != null && !retryAfter.isBlank()) {
+            try {
+                long seconds = Long.parseLong(retryAfter.trim());
+                return Math.min(8000L, Math.max(500L, seconds * 1000L));
+            } catch (NumberFormatException ignored) {
+                // Fall back to exponential backoff when header is an HTTP date
+            }
+        }
+        long baseMs = 1000L * (1L << attempt); // 1000ms, 2000ms
+        long jitterMs = (long) (Math.random() * 250.0);
+        return Math.min(8000L, baseMs + jitterMs);
     }
 
     JsonNode extractJson(String rawText) {

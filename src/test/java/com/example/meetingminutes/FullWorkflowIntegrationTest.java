@@ -123,13 +123,27 @@ class FullWorkflowIntegrationTest {
                 .andExpect(header().string("Cache-Control", "private, no-store, max-age=0"))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"));
 
-        // 4. Attempting AI transcription without API key honestly returns 503 (NO fake output!)
+        // 4. Attempting AI transcription or full one-click pipeline without API key honestly returns 503 (NO fake output!)
         mockMvc.perform(post("/api/meetings/{id}/transcript/generate", meetingId)
                         .with(csrf()).session(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("AI_PROVIDER_NOT_CONFIGURED"));
+
+        mockMvc.perform(post("/api/meetings/{id}/pipeline/run", meetingId)
+                        .with(csrf()).session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetLanguage\":\"es\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("AI_PROVIDER_NOT_CONFIGURED"));
+
+        mockMvc.perform(get("/api/meetings/{id}/pipeline/status", meetingId).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasTranscript").value(false))
+                .andExpect(jsonPath("$.segmentCount").value(0))
+                .andExpect(jsonPath("$.hasMinutes").value(false))
+                .andExpect(jsonPath("$.minutesApproved").value(false));
 
         // 5. Manual speaker creation, segment addition, edit preserving originalText, rename, delete/restore, revision history
         var spkRes = mockMvc.perform(post("/api/meetings/{id}/transcript/speakers", meetingId)
@@ -227,6 +241,16 @@ class FullWorkflowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.minutes.approvedAt").isNotEmpty());
 
+        // Verify pipeline status accurately reflects persisted transcript, translation, and approved minutes
+        mockMvc.perform(get("/api/meetings/{id}/pipeline/status", meetingId).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasTranscript").value(true))
+                .andExpect(jsonPath("$.segmentCount").value(1))
+                .andExpect(jsonPath("$.detectedLanguage").value("en"))
+                .andExpect(jsonPath("$.translatedLanguages[0]").value("es"))
+                .andExpect(jsonPath("$.hasMinutes").value(true))
+                .andExpect(jsonPath("$.minutesApproved").value(true));
+
         // 8. Export & inspect REAL PDF and DOCX bytes!
         byte[] txPdf = mockMvc.perform(get("/api/meetings/{id}/export/transcript", meetingId)
                         .session(session)
@@ -241,6 +265,7 @@ class FullWorkflowIntegrationTest {
             assertTrue(text.contains("Q4 Architecture Review"));
             assertTrue(text.contains("Anita Rao"));
             assertTrue(text.contains("MySQL 8"));
+            assertTrue(text.contains("MeetScribe"));
             assertTrue(text.contains("Page 1 of 1"));
         }
 

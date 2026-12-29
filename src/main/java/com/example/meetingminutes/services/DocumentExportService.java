@@ -256,7 +256,7 @@ public class DocumentExportService {
                 c.gap(8);
             }
 
-            c.finishWithFooters(meta.title() + " • " + label);
+            c.finishWithFooters("MeetScribe • " + meta.title() + " • " + label);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             doc.save(out);
             return out.toByteArray();
@@ -347,7 +347,7 @@ public class DocumentExportService {
                 }
             }
 
-            c.finishWithFooters(meta.title() + " • Approved Meeting Minutes");
+            c.finishWithFooters("MeetScribe • " + meta.title() + " • Approved Meeting Minutes");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             doc.save(out);
             return out.toByteArray();
@@ -584,7 +584,7 @@ public class DocumentExportService {
                     fcs.stroke();
 
                     String left = sanitizeForFont(footerLeft, regular);
-                    if (left.length() > 75) left = left.substring(0, 72) + "...";
+                    if (left.length() > 95) left = left.substring(0, 92) + "...";
                     fcs.beginText();
                     fcs.setFont(regular, 8f);
                     fcs.setNonStrokingColor(new Color(100, 116, 139));
@@ -797,6 +797,10 @@ public class DocumentExportService {
         XWPFFooter footer = policy.createFooter(XWPFHeaderFooterPolicy.DEFAULT);
         XWPFParagraph fp = footer.createParagraph();
         fp.setAlignment(ParagraphAlignment.CENTER);
+        XWPFRun r0 = fp.createRun();
+        r0.setText("MeetScribe — Listen. Understand. Document.   |   ");
+        r0.setFontSize(8);
+        r0.setColor("64748B");
         XWPFRun r1 = fp.createRun();
         r1.setText("Page ");
         r1.setFontSize(8);

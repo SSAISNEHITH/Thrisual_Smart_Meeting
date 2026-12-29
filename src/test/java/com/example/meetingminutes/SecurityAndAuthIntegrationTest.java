@@ -119,6 +119,17 @@ class SecurityAndAuthIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.meetings.length()").value(0));
 
+        // Status filter allowlist validation
+        mockMvc.perform(get("/api/meetings").session(session).param("status", "draft"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.meetings.length()").value(1));
+        mockMvc.perform(get("/api/meetings").session(session).param("status", "approved"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.meetings.length()").value(0));
+        mockMvc.perform(get("/api/meetings").session(session).param("status", "invalid;DROP TABLE meetings"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_STATUS"));
+
         // Reject spoofed EXE disguised as .wav (magic bytes)
         byte[] fakeExe = new byte[128];
         fakeExe[0] = 0x4D; // 'M'
@@ -148,5 +159,29 @@ class SecurityAndAuthIntegrationTest {
         assertThrows(SecurityException.class, () -> SecuritySanitizer.resolveContainedPath(base, "../application.properties"));
         assertThrows(SecurityException.class, () -> SecuritySanitizer.resolveContainedPath(base, "..\\secret.key"));
         assertThrows(SecurityException.class, () -> SecuritySanitizer.resolveContainedPath(base, "sub/file.wav"));
+    }
+
+    @Test
+    void rateLimitsPipelineRunEndpointInAiBucket() throws Exception {
+        var limits = new com.example.meetingminutes.config.AppProperties.RateLimit();
+        limits.setAiPer15Min(2);
+        var filter = new com.example.meetingminutes.config.RateLimitFilter(limits);
+        var chain = new org.springframework.mock.web.MockFilterChain();
+
+        for (int i = 0; i < 2; i++) {
+            var req = new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/meetings/abc/pipeline/run");
+            req.setRemoteAddr("10.0.0.1");
+            var res = new org.springframework.mock.web.MockHttpServletResponse();
+            filter.doFilter(req, res, chain);
+            org.junit.jupiter.api.Assertions.assertEquals(200, res.getStatus());
+            chain = new org.springframework.mock.web.MockFilterChain();
+        }
+
+        var blockedReq = new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/meetings/abc/pipeline/run");
+        blockedReq.setRemoteAddr("10.0.0.1");
+        var blockedRes = new org.springframework.mock.web.MockHttpServletResponse();
+        filter.doFilter(blockedReq, blockedRes, chain);
+        org.junit.jupiter.api.Assertions.assertEquals(429, blockedRes.getStatus());
+        org.junit.jupiter.api.Assertions.assertTrue(blockedRes.getContentAsString().contains("RATE_LIMITED"));
     }
 }

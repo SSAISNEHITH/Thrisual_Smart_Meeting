@@ -23,10 +23,11 @@ public class MeetingController {
     public PagedMeetingsResponse list(
             Authentication auth,
             @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "") String status,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int limit
     ) {
-        return meetingService.listMeetings(AuthService.requireUserId(auth), search, page, limit);
+        return meetingService.listMeetings(AuthService.requireUserId(auth), search, status, page, limit);
     }
 
     @PostMapping

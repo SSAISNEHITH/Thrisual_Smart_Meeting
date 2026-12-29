@@ -11,9 +11,11 @@
   const errorBox = document.getElementById('dashboard-error');
   const searchForm = document.getElementById('search-form');
   const searchInput = document.getElementById('search-input');
+  const statusFilter = document.getElementById('status-filter');
 
   let currentPage = 1;
   let currentSearch = '';
+  let currentStatus = '';
 
   function showError(msg) {
     errorBox.textContent = msg;
@@ -27,6 +29,7 @@
     try {
       const qs = new URLSearchParams({ page: String(currentPage), limit: '15' });
       if (currentSearch) qs.set('search', currentSearch);
+      if (currentStatus) qs.set('status', currentStatus);
       const data = await API.get(`/api/meetings?${qs.toString()}`);
 
       statTotal.textContent = String(data.stats.totalMeetings);
@@ -39,13 +42,20 @@
       paginationBar.classList.add('hidden');
 
       if (!data.meetings || data.meetings.length === 0) {
-        if (currentSearch) {
+        if (currentSearch || currentStatus) {
           container.appendChild(UI.el('div', { class: 'empty-state' },
             UI.el('h3', { text: 'No matching meetings' }),
-            UI.el('p', { text: `No meetings matched "${currentSearch}".` }),
+            UI.el('p', { text: 'No meetings matched the active search or status filter.' }),
             UI.el('button', {
-              type: 'button', class: 'btn btn-secondary', text: 'Clear Search',
-              onclick: () => { currentSearch = ''; searchInput.value = ''; currentPage = 1; loadDashboard(); },
+              type: 'button', class: 'btn btn-secondary', text: 'Clear Filters',
+              onclick: () => {
+                currentSearch = '';
+                currentStatus = '';
+                searchInput.value = '';
+                if (statusFilter) statusFilter.value = '';
+                currentPage = 1;
+                loadDashboard();
+              },
             })
           ));
         } else {
@@ -155,9 +165,18 @@
   searchForm.addEventListener('submit', (e) => {
     e.preventDefault();
     currentSearch = searchInput.value.trim();
+    currentStatus = statusFilter ? statusFilter.value : '';
     currentPage = 1;
     loadDashboard();
   });
+
+  if (statusFilter) {
+    statusFilter.addEventListener('change', () => {
+      currentStatus = statusFilter.value;
+      currentPage = 1;
+      loadDashboard();
+    });
+  }
 
   loadDashboard();
 })();
